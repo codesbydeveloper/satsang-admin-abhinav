@@ -8,7 +8,7 @@ import { Spark } from './brand';
 
 const TITLES = [
   ['/dashboard', 'Dashboard'], ['/users', 'Users'], ['/deletion-requests', 'Deletion requests'], ['/referrals', 'Referrals'], ['/blocked-words', 'Blocked words'],
-  ['/admins', 'Admins'], ['/audit-log', 'Audit log'], ['/sparks-settings', 'Sparks settings'], ['/news', 'News & Updates'], ['/daily-spin', 'Daily Spin'], ['/streak', 'Streak'],
+  ['/admins', 'Admins'], ['/audit-log', 'Audit log'], ['/sparks-settings', 'Sparks settings'], ['/news', 'News & Updates'], ['/music', 'Music'], ['/daily-spin', 'Daily Spin'], ['/streak', 'Streak'],
   ['/feedback', 'Feedback'], ['/donate', 'Donate'], ['/account', 'My account'],
 ];
 export const initials = (s = '') => s.replace(/@.*/, '').split(/[\s._-]+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || '?';
@@ -34,6 +34,7 @@ export default function Layout() {
           {item('/dashboard', 'dashboard', 'Dashboard')}
           <div className="nav-label">Content</div>
           {item('/news', 'news', 'News & Updates')}
+          {item('/music', 'music', 'Music')}
           {isFull && <>
             <div className="nav-label">People</div>
             {item('/users', 'users', 'Users')}

@@ -109,6 +109,42 @@ export async function api(path, { method = 'GET', body, token, params, raw = fal
   return data;
 }
 
+// multipart/form-data upload with progress (fetch cannot report upload progress, so this uses XMLHttpRequest).
+// The file goes in the form field "file", after the text fields. onProgress(0–100); signal (AbortController) cancels:
+// rejects with ApiError code 'ABORTED'. Same session rules as api(): refresh just before expiry, one retry on a 401.
+export async function upload(path, { method = 'POST', file, fields = {}, onProgress, signal, retried = false } = {}) {
+  if (getRefreshToken() && (!getToken() || expiresSoon(getToken()))) await refreshSession();
+  const t = getToken();
+  const form = new FormData();
+  for (const [k, v] of Object.entries(fields)) if (v !== undefined && v !== null) form.append(k, v);
+  form.append('file', file);
+  const { status, data } = await new Promise((resolve, reject) => {
+    if (signal?.aborted) { reject(new ApiError(0, 'ABORTED', 'Upload cancelled.')); return; }
+    const xhr = new XMLHttpRequest();
+    xhr.open(method, `${BASE}${path}`);
+    if (t) xhr.setRequestHeader('Authorization', `Bearer ${t}`);
+    if (xhr.upload && onProgress) xhr.upload.onprogress = (e) => { if (e.lengthComputable && e.total) onProgress(Math.min(100, Math.round((e.loaded / e.total) * 100))); };
+    xhr.onload = () => {
+      let body = {};
+      try { body = JSON.parse(xhr.responseText || '{}'); } catch { /* not JSON, e.g. a proxy's error page */ }
+      resolve({ status: xhr.status, data: body });
+    };
+    xhr.onerror = () => reject(new ApiError(0, 'NETWORK', 'Cannot reach the server. Check your connection.'));
+    xhr.onabort = () => reject(new ApiError(0, 'ABORTED', 'Upload cancelled.'));
+    signal?.addEventListener('abort', () => xhr.abort(), { once: true });
+    xhr.send(form);
+  });
+  if (status >= 200 && status < 300) return data;
+  const e = data.error || {};
+  if (status === 401) {
+    if (!retried && getRefreshToken() && await refreshSession()) return upload(path, { method, file, fields, onProgress, signal, retried: true });
+    onUnauthorized();
+  }
+  // A proxy in front of the API may refuse a big body with its own (non-JSON) 413 page.
+  const code = e.code || (status === 413 ? 'FILE_TOO_LARGE' : 'ERROR');
+  throw new ApiError(status, code, e.message || (status === 413 ? 'The file is too large.' : `Upload failed (${status})`), e.details);
+}
+
 export const adminApi = {
   // Step 1. A trusted device (deviceToken) can finish here with step: 'done'; otherwise step: 'email_otp'.
   login: (email, password, { deviceToken, rememberMe = false } = {}) => api('/admin/auth/login', { method: 'POST', token: '',
@@ -175,6 +211,20 @@ export const adminApi = {
   // Donate button: { donateUrl, isDefault, defaultDonateUrl }. "" hides the button in the app.
   donateUrl: () => api('/admin/home/donate-url'),
   saveDonateUrl: (donateUrl) => api('/admin/home/donate-url', { method: 'PUT', body: { donateUrl } }),
+  // Background music + opening jingle (M2 chunk 2.4C; backend 2.4A; Full Admin + Content Editor; every change audited).
+  // List: { tracks: [{ id, slot (1–3 | null), title: { en, gu }, url, version, mimeType, duration (s), size, active, … }],
+  //         jingle: null | { url, version, mimeType, duration, size, updatedBy, updatedAt }, limits: { maxBytes, maxMb, extensions, featuredSlots } }.
+  music: () => api('/admin/music'),
+  // MP3 / OGG / M4A ≤ limits.maxMb. 201 { track }; 400 FILE_TYPE_NOT_ALLOWED / AUDIO_INVALID, 413 FILE_TOO_LARGE, 409 TRACK_DUPLICATE.
+  uploadTrack: (file, { titleEn, titleGu }, opts = {}) => upload('/admin/music', { file, fields: { titleEn, titleGu: titleGu || undefined }, ...opts }),
+  // { titleEn?, titleGu? (null clears), active? }. Deactivating a featured track: 409 TRACK_FEATURED.
+  updateTrack: (id, b) => api(`/admin/music/${id}`, { method: 'PATCH', body: b }),
+  deleteTrack: (id) => api(`/admin/music/${id}`, { method: 'DELETE' }),   // 409 TRACK_FEATURED while in a slot
+  // slots: exactly 3 entries, [slot 1, slot 2, slot 3], each a track id or null. Returns { slots, tracks }.
+  saveFeatured: (slots) => api('/admin/music/featured', { method: 'PUT', body: { slots } }),
+  // 201 first upload / 200 replace: { jingle }. A failed upload keeps the current jingle.
+  uploadJingle: (file, opts = {}) => upload('/admin/music/jingle', { method: 'PUT', file, ...opts }),
+  deleteJingle: () => api('/admin/music/jingle', { method: 'DELETE' }),
   setAgeGroup: (profileId, ageGroup, reason) => api(`/admin/users/profiles/${profileId}/age-group`, { method: 'PATCH', body: { ageGroup, reason } }),
   words: () => api('/admin/blocked-words'),
   addWord: (word, kind) => api('/admin/blocked-words', { method: 'POST', body: { word, kind } }),
