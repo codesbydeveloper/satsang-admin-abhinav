@@ -33,7 +33,7 @@ class FakeXHR {
 beforeEach(() => {
   role = 'content_editor';
   state = { tracks: [track({ id: 4, slot: 1 }), track({ id: 7, title: { en: 'Evening Aarti', gu: null }, url: 'http://localhost:3000/media/music/b.mp3' }),
-    track({ id: 9, title: { en: 'Old Kirtan', gu: null }, active: false })], jingle: null };
+    track({ id: 9, title: { en: 'Old Kirtan', gu: null }, active: false })], jingle: null, onboarding: null, congrats: null };
   featuredReply = null;
   xhrs = [];
   xhrHandler = (x) => { x.progress(100, 100); x.reply(201, { track: track({ id: 12 }) }); };
@@ -50,7 +50,11 @@ beforeEach(() => {
       state.tracks = state.tracks.map((t) => ({ ...t, slot: body.slots.includes(t.id) ? body.slots.indexOf(t.id) + 1 : null }));
       return json(200, { slots: body.slots, tracks: state.tracks.filter((t) => t.slot) });
     }
-    if (url.endsWith('/admin/music/jingle') && m === 'DELETE') { state.jingle = null; return json(200, { deleted: true }); }
+    const sound = /\/admin\/music\/(jingle|onboarding|congrats)$/.exec(url)?.[1];
+    if (sound && m === 'DELETE') {
+      if (!state[sound]) return json(404, { error: { code: `${sound.toUpperCase()}_NOT_FOUND`, message: `No ${sound} sound uploaded` } });
+      state[sound] = null; return json(200, { deleted: true });
+    }
     if (/\/admin\/music\/\d+$/.test(url) && m === 'PATCH') {
       const id = Number(url.split('/').pop());
       state.tracks = state.tracks.map((t) => (t.id === id ? { ...t, ...('active' in body ? { active: body.active } : {}),
@@ -62,7 +66,7 @@ beforeEach(() => {
       state.tracks = state.tracks.filter((t) => t.id !== id);
       return json(200, { deleted: true, id });
     }
-    if (url.endsWith('/admin/music')) return json(200, { tracks: state.tracks, jingle: state.jingle, limits: LIMITS });
+    if (url.endsWith('/admin/music')) return json(200, { tracks: state.tracks, jingle: state.jingle, onboarding: state.onboarding, congrats: state.congrats, limits: LIMITS });
     return json(404, { error: { code: 'NOT_FOUND', message: 'unmocked' } });
   });
 });
@@ -289,6 +293,82 @@ test('opening jingle: upload with PUT, then preview, replace and remove', async 
   await screen.findByText('Jingle removed');
   expect(calls(/\/admin\/music\/jingle$/, 'DELETE')).toHaveLength(1);
   expect(await screen.findByText('No opening jingle uploaded.')).toBeInTheDocument();
+});
+
+test('setup background music: upload with PUT /onboarding, preview, replace and remove; the other sounds are untouched', async () => {
+  const user = userEvent.setup();
+  const LOOP = { ...JINGLE, url: 'http://localhost:3000/media/onboarding/o.ogg', version: 'o1', mimeType: 'audio/ogg', duration: 62, size: 1048576 };
+  xhrHandler = (x) => { state.onboarding = LOOP; x.progress(100, 100); x.reply(201, { onboarding: LOOP }); };
+  mount();
+  const card = await screen.findByRole('region', { name: 'Setup background music' });
+  expect(within(card).getByText('No setup background music uploaded.')).toBeInTheDocument();
+  expect(within(card).getByText(/Welcome, Sign up and profile setup/)).toBeInTheDocument();
+  await user.click(within(card).getByRole('button', { name: 'Upload setup music' }));
+  let dialog = screen.getByRole('dialog', { name: 'Upload the setup background music' });
+  expect(within(dialog).queryByLabelText(/^English title/)).not.toBeInTheDocument();
+  await user.upload(within(dialog).getByLabelText(/^Audio file/), mp3('loop.ogg'));
+  await user.click(within(dialog).getByRole('button', { name: 'Upload' }));
+  await screen.findByText('Setup music uploaded');
+  expect(xhrs[0].method).toBe('PUT');
+  expect(xhrs[0].url).toMatch(/\/admin\/music\/onboarding$/);
+  expect(await within(card).findByLabelText('Play the setup background music')).toHaveAttribute('src', LOOP.url);
+  expect(within(card).getByText(/1:02 · 1.0 MB/)).toBeInTheDocument();
+  expect(screen.getByText('No opening jingle uploaded.')).toBeInTheDocument();
+  expect(screen.getByText('No congratulations sound uploaded.')).toBeInTheDocument();
+
+  await user.click(within(card).getByRole('button', { name: 'Replace setup music' }));
+  dialog = screen.getByRole('dialog', { name: 'Replace the setup background music' });
+  expect(within(dialog).getByText(/If the upload fails, the current setup music stays/)).toBeInTheDocument();
+  await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+
+  await user.click(within(card).getByRole('button', { name: 'Remove setup music' }));
+  dialog = screen.getByRole('dialog', { name: 'Remove the setup background music?' });
+  expect(within(dialog).getByText(/will play no music until new setup music is uploaded/)).toBeInTheDocument();
+  await user.click(within(dialog).getByRole('button', { name: 'Remove setup music' }));
+  await screen.findByText('Setup music removed');
+  expect(calls(/\/admin\/music\/onboarding$/, 'DELETE')).toHaveLength(1);
+  expect(calls(/\/admin\/music\/(jingle|congrats)$/, 'DELETE')).toHaveLength(0);
+  expect(await within(card).findByText('No setup background music uploaded.')).toBeInTheDocument();
+});
+
+test('congratulations sound: upload errors as for the jingle, then upload, replace and remove (404 shown in the dialog)', async () => {
+  const user = userEvent.setup();
+  const TADA = { ...JINGLE, url: 'http://localhost:3000/media/congrats/c.mp3', version: 'c1', duration: 2.6, size: 40960 };
+  xhrHandler = (x) => x.reply(400, { error: { code: 'AUDIO_INVALID', message: 'bad bytes' } });
+  mount();
+  const card = await screen.findByRole('region', { name: 'Congratulations sound' });
+  expect(within(card).getByText('No congratulations sound uploaded.')).toBeInTheDocument();
+  await user.click(within(card).getByRole('button', { name: 'Upload congrats sound' }));
+  let dialog = screen.getByRole('dialog', { name: 'Upload the congratulations sound' });
+  // Checked before sending, same wording as the jingle.
+  await user.upload(within(dialog).getByLabelText(/^Audio file/), mp3('big.mp3', 11 * 1024 * 1024));
+  expect(within(dialog).getByRole('alert')).toHaveTextContent('This file is 11.0 MB: the limit is 10 MB.');
+  // The server's error, in plain words; the dialog stays open.
+  await user.upload(within(dialog).getByLabelText(/^Audio file/), mp3('tada.mp3'));
+  await user.click(within(dialog).getByRole('button', { name: 'Upload' }));
+  expect(await within(dialog).findByText(/not a playable MP3, OGG or M4A file/)).toBeInTheDocument();
+  expect(xhrs[0].url).toMatch(/\/admin\/music\/congrats$/);
+
+  xhrHandler = (x) => { state.congrats = TADA; x.progress(100, 100); x.reply(201, { congrats: TADA }); };
+  await user.click(within(dialog).getByRole('button', { name: 'Upload' }));
+  await screen.findByText('Congrats sound uploaded');
+  expect(await within(card).findByLabelText('Play the congratulations sound')).toHaveAttribute('src', TADA.url);
+
+  xhrHandler = (x) => { x.progress(100, 100); x.reply(200, { congrats: TADA }); };
+  await user.click(within(card).getByRole('button', { name: 'Replace congrats sound' }));
+  dialog = screen.getByRole('dialog', { name: 'Replace the congratulations sound' });
+  await user.upload(within(dialog).getByLabelText(/^Audio file/), mp3('tada2.mp3'));
+  await user.click(within(dialog).getByRole('button', { name: 'Upload' }));
+  await screen.findByText('Congrats sound replaced');
+  expect(xhrs.at(-1).method).toBe('PUT');
+
+  // Someone else removed it meanwhile: the 404 is shown and nothing breaks.
+  await user.click(within(card).getByRole('button', { name: 'Remove congrats sound' }));
+  state.congrats = null;
+  dialog = screen.getByRole('dialog', { name: 'Remove the congratulations sound?' });
+  await user.click(within(dialog).getByRole('button', { name: 'Remove congrats sound' }));
+  expect(await within(dialog).findByText(/No congrats sound uploaded/)).toBeInTheDocument();
+  expect(calls(/\/admin\/music\/congrats$/, 'DELETE')).toHaveLength(1);
 });
 
 test('empty library: the app offers "No Music" only', async () => {

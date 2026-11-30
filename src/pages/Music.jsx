@@ -2,11 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import { adminApi } from '../api';
 import { EmptyRow, Err, fmt, Modal, PageHead, RefreshButton, useAction, useToast } from '../components/ui';
 import { Icon } from '../components/icons';
-import { ACCEPT, DEFAULT_LIMITS, fileError, fmtDuration, fmtSize, sameSlots, slotsOf, TITLE_MAX, uploadErrorMessage } from '../music';
+import { ACCEPT, cap, DEFAULT_LIMITS, fileError, fmtDuration, fmtSize, sameSlots, slotsOf, soundOf, SOUNDS, TITLE_MAX, uploadErrorMessage } from '../music';
 
-// Background music and the opening jingle (Full Admin + Content Editor; backend /admin/music, every change audited:
-// music.uploaded / updated / deleted / featured_changed, jingle.uploaded / replaced / removed). The app offers only the
-// active tracks in the 3 featured slots, in slot order; nothing featured = "No Music" only.
+// Background music, the opening jingle, the setup (onboarding) background loop and the congrats sound (Full Admin +
+// Content Editor; backend /admin/music, every change audited: music.uploaded / updated / deleted / featured_changed,
+// <sound>.uploaded / replaced / removed). The app offers only the active tracks in the 3 featured slots, in slot order;
+// nothing featured = "No Music" only.
 
 export function Player({ src, label }) {
   // preload="none": the list does not download every file just to show the players.
@@ -15,10 +16,10 @@ export function Player({ src, label }) {
 
 export default function Music() {
   const [data, setData] = useState(null);
-  const [uploading, setUploading] = useState(null);   // null | 'track' | 'jingle'
+  const [uploading, setUploading] = useState(null);   // null | 'track' | a sound key (SOUNDS)
   const [editing, setEditing] = useState(null);
   const [deleting, setDeleting] = useState(null);
-  const [removingJingle, setRemovingJingle] = useState(false);
+  const [removing, setRemoving] = useState(null);     // null | a sound key
   const { busy, error, run } = useAction();
   const toggle = useAction();
   const toast = useToast();
@@ -27,7 +28,7 @@ export default function Music() {
   const limits = data?.limits || DEFAULT_LIMITS;
   const tracks = data?.tracks || [];
 
-  const done = (msg) => { setUploading(null); setEditing(null); setDeleting(null); setRemovingJingle(false); toast.show(msg); load(); };
+  const done = (msg) => { setUploading(null); setEditing(null); setDeleting(null); setRemoving(null); toast.show(msg); load(); };
   const setActive = (t, active) => toggle.run(async () => {
     try {
       await adminApi.updateTrack(t.id, { active });
@@ -37,7 +38,7 @@ export default function Music() {
 
   return (
     <div className="page">
-      <PageHead title="Music" subtitle={`Background music for the app and the opening jingle. ${limits.extensions.map((x) => x.toUpperCase()).join(', ')}, at most ${limits.maxMb} MB each. The app offers only the active tracks in the featured slots.`}>
+      <PageHead title="Music" subtitle={`Background music for the app, the opening jingle, the setup music and the congratulations sound.${limits.extensions.map((x) => x.toUpperCase()).join(', ')}, at most ${limits.maxMb} MB each. The app offers only the active tracks in the featured slots.`}>
         <button type="button" onClick={() => setUploading('track')}><Icon name="plus" size={16} />Upload track</button>
       </PageHead>
       {error && <Err error={error} />}
@@ -83,12 +84,12 @@ export default function Music() {
         </div>
       </div>
 
-      {data && <Jingle jingle={data.jingle} onUpload={() => setUploading('jingle')} onRemove={() => setRemovingJingle(true)} />}
+      {data && SOUNDS.map((s) => <Sound key={s.key} sound={s} file={data[s.key]} onUpload={() => setUploading(s.key)} onRemove={() => setRemoving(s.key)} />)}
 
-      {uploading && <UploadDialog kind={uploading} replacing={uploading === 'jingle' && !!data?.jingle} limits={limits} onClose={() => setUploading(null)} onDone={done} />}
+      {uploading && <UploadDialog kind={uploading} replacing={uploading !== 'track' && !!data?.[uploading]} limits={limits} onClose={() => setUploading(null)} onDone={done} />}
       {editing && <EditTitles track={editing} onClose={() => setEditing(null)} onSaved={done} />}
       {deleting && <DeleteTrack track={deleting} onClose={() => setDeleting(null)} onDeleted={done} />}
-      {removingJingle && <RemoveJingle onClose={() => setRemovingJingle(false)} onRemoved={done} />}
+      {removing && <RemoveSound sound={soundOf(removing)} onClose={() => setRemoving(null)} onRemoved={done} />}
       {toast.element}
     </div>
   );
@@ -146,29 +147,31 @@ function Featured({ tracks, count, onSaved }) {
   );
 }
 
-function Jingle({ jingle, onUpload, onRemove }) {
+// One single sound (jingle, setup music, congrats sound): preview player, upload / replace / remove.
+function Sound({ sound, file, onUpload, onRemove }) {
   return (
-    <div className="card">
+    <section className="card" aria-label={sound.title}>
       <div className="card-head">
-        <div><h3>Opening jingle</h3><p className="muted">The short sound the app plays when it opens. None uploaded: the app plays no opening sound.</p></div>
+        <div><h3>{sound.title}</h3><p className="muted">{sound.about}</p></div>
       </div>
-      {jingle ? (
+      {file ? (
         <div className="jingle-row">
-          <Player src={jingle.url} label="Play the opening jingle" />
-          <div className="muted">{fmtDuration(jingle.duration)} · {fmtSize(jingle.size)} · updated {fmt(jingle.updatedAt)}</div>
+          <Player src={file.url} label={`Play ${sound.the}`} />
+          <div className="muted">{fmtDuration(file.duration)} · {fmtSize(file.size)} · updated {fmt(file.updatedAt)}</div>
         </div>
-      ) : <p className="muted" role="status">No opening jingle uploaded.</p>}
+      ) : <p className="muted" role="status">{sound.none}</p>}
       <div className="row">
-        <button type="button" className={jingle ? 'btn-secondary' : undefined} onClick={onUpload}><Icon name={jingle ? 'refresh' : 'plus'} size={16} />{jingle ? 'Replace jingle' : 'Upload jingle'}</button>
-        {jingle && <button type="button" className="btn-secondary danger" onClick={onRemove}><Icon name="trash" size={16} />Remove jingle</button>}
+        <button type="button" className={file ? 'btn-secondary' : undefined} onClick={onUpload}><Icon name={file ? 'refresh' : 'plus'} size={16} />{file ? `Replace ${sound.noun}` : `Upload ${sound.noun}`}</button>
+        {file && <button type="button" className="btn-secondary danger" onClick={onRemove}><Icon name="trash" size={16} />Remove {sound.noun}</button>}
       </div>
-    </div>
+    </section>
   );
 }
 
-// Upload a track (file + titles) or the jingle (file only), with a progress bar and a Cancel that stops the upload.
+// Upload a track (file + titles) or a single sound (file only), with a progress bar and a Cancel that stops the upload.
 function UploadDialog({ kind, replacing, limits, onClose, onDone }) {
   const isTrack = kind === 'track';
+  const sound = isTrack ? null : soundOf(kind);
   const [file, setFile] = useState(null);
   const [titleEn, setTitleEn] = useState(''); const [titleGu, setTitleGu] = useState('');
   const [touched, setTouched] = useState(false);
@@ -195,8 +198,8 @@ function UploadDialog({ kind, replacing, limits, onClose, onDone }) {
       try {
         const opts = { onProgress: setProgress, signal: abort.current.signal };
         if (isTrack) await adminApi.uploadTrack(file, { titleEn: titleEn.trim(), titleGu: titleGu.trim() }, opts);
-        else await adminApi.uploadJingle(file, opts);
-        onDone(isTrack ? 'Track uploaded' : replacing ? 'Jingle replaced' : 'Jingle uploaded');
+        else await adminApi.uploadSound(kind, file, opts);
+        onDone(isTrack ? 'Track uploaded' : `${cap(sound.noun)} ${replacing ? 'replaced' : 'uploaded'}`);
       } catch (err) {
         setProgress(null);
         throw new Error(uploadErrorMessage(err, limits));
@@ -204,7 +207,7 @@ function UploadDialog({ kind, replacing, limits, onClose, onDone }) {
     });
   };
   const cancel = () => { if (busy) abort.current?.abort(); else onClose(); };
-  const title = isTrack ? 'Upload a track' : replacing ? 'Replace the opening jingle' : 'Upload the opening jingle';
+  const title = isTrack ? 'Upload a track' : `${replacing ? 'Replace' : 'Upload'} ${sound.the}`;
 
   return (
     <Modal title={title} onClose={() => { if (!busy) onClose(); }}>
@@ -225,7 +228,7 @@ function UploadDialog({ kind, replacing, limits, onClose, onDone }) {
           </label>
           <p className="hint">New tracks are active but not featured: choose a featured slot afterwards so the app offers it.</p>
         </>}
-        {!isTrack && replacing && <p className="hint">The new file replaces the current jingle. If the upload fails, the current jingle stays.</p>}
+        {!isTrack && replacing && <p className="hint">The new file replaces the current {sound.noun}. If the upload fails, the current {sound.noun} stays.</p>}
         {progress !== null && (
           <div className="upload-progress">
             <progress max={100} value={progress} aria-label="Upload progress" />
@@ -294,17 +297,17 @@ function DeleteTrack({ track, onClose, onDeleted }) {
   );
 }
 
-function RemoveJingle({ onClose, onRemoved }) {
+function RemoveSound({ sound, onClose, onRemoved }) {
   const { busy, error, run } = useAction();
   return (
-    <Modal title="Remove the opening jingle?" tone="danger" onClose={() => { if (!busy) onClose(); }}>
-      <p>The app will play no opening sound until a new jingle is uploaded. The file is deleted.</p>
+    <Modal title={`Remove ${sound.the}?`} tone="danger" onClose={() => { if (!busy) onClose(); }}>
+      <p>{sound.removed} The file is deleted.</p>
       <p className="muted">Recorded in the audit log.</p>
       <Err error={error} />
       <div className="modal-foot">
         <button type="button" className="btn-secondary" onClick={onClose} disabled={busy}>Cancel</button>
-        <button type="button" className="danger-btn" disabled={busy} onClick={() => run(async () => { await adminApi.deleteJingle(); onRemoved('Jingle removed'); })}>
-          {busy && <span className="spinner" aria-hidden="true" />}{busy ? 'Removing…' : 'Remove jingle'}</button>
+        <button type="button" className="danger-btn" disabled={busy} onClick={() => run(async () => { await adminApi.deleteSound(sound.key); onRemoved(`${cap(sound.noun)} removed`); })}>
+          {busy && <span className="spinner" aria-hidden="true" />}{busy ? 'Removing…' : `Remove ${sound.noun}`}</button>
       </div>
     </Modal>
   );

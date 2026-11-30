@@ -222,9 +222,11 @@ export const adminApi = {
   deleteTrack: (id) => api(`/admin/music/${id}`, { method: 'DELETE' }),   // 409 TRACK_FEATURED while in a slot
   // slots: exactly 3 entries, [slot 1, slot 2, slot 3], each a track id or null. Returns { slots, tracks }.
   saveFeatured: (slots) => api('/admin/music/featured', { method: 'PUT', body: { slots } }),
-  // 201 first upload / 200 replace: { jingle }. A failed upload keeps the current jingle.
-  uploadJingle: (file, opts = {}) => upload('/admin/music/jingle', { method: 'PUT', file, ...opts }),
-  deleteJingle: () => api('/admin/music/jingle', { method: 'DELETE' }),
+  // Single sounds: key = 'jingle' (opening jingle) | 'onboarding' (setup background loop) | 'congrats'. A failed upload
+  // keeps the current file. PUT 201 first upload / 200 replace: { [key]: sound }; DELETE 404 <KEY>_NOT_FOUND when none.
+  // The list (GET /admin/music) also returns onboarding: null | sound and congrats: null | sound.
+  uploadSound: (key, file, opts = {}) => upload(`/admin/music/${key}`, { method: 'PUT', file, ...opts }),
+  deleteSound: (key) => api(`/admin/music/${key}`, { method: 'DELETE' }),
   setAgeGroup: (profileId, ageGroup, reason) => api(`/admin/users/profiles/${profileId}/age-group`, { method: 'PATCH', body: { ageGroup, reason } }),
   words: () => api('/admin/blocked-words'),
   addWord: (word, kind) => api('/admin/blocked-words', { method: 'POST', body: { word, kind } }),

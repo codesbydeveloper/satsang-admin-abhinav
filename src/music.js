@@ -51,3 +51,20 @@ export function slotsOf(tracks, count = DEFAULT_LIMITS.featuredSlots) {
 }
 
 export const sameSlots = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+
+// The single admin-uploaded sounds (backend /admin/music/{key}: GET / PUT upload-or-replace / DELETE; all the same
+// file rules and shape as the jingle). Each one is shown as a card with a preview player on the Music page.
+export const SOUNDS = [
+  { key: 'jingle', title: 'Opening jingle', noun: 'jingle', the: 'the opening jingle',
+    about: 'The short sound the app plays when it opens. None uploaded: the app plays no opening sound.',
+    none: 'No opening jingle uploaded.', removed: 'The app will play no opening sound until a new jingle is uploaded.' },
+  { key: 'onboarding', title: 'Setup background music', noun: 'setup music', the: 'the setup background music',
+    about: 'The music the app loops on the Welcome, Sign up and profile setup screens. None uploaded: those screens play no music.',
+    none: 'No setup background music uploaded.', removed: 'The Welcome, Sign up and profile setup screens will play no music until new setup music is uploaded.' },
+  { key: 'congrats', title: 'Congratulations sound', noun: 'congrats sound', the: 'the congratulations sound',
+    about: 'The sound the app plays once on the Congratulations page. None uploaded: that page plays no sound.',
+    none: 'No congratulations sound uploaded.', removed: 'The Congratulations page will play no sound until a new congrats sound is uploaded.' },
+];
+export const soundOf = (key) => SOUNDS.find((s) => s.key === key);
+// "setup music" → "Setup music" (toasts and the start of button labels).
+export const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
