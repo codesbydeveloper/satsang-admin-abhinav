@@ -227,6 +227,29 @@ export const adminApi = {
   // The list (GET /admin/music) also returns onboarding: null | sound and congrats: null | sound.
   uploadSound: (key, file, opts = {}) => upload(`/admin/music/${key}`, { method: 'PUT', file, ...opts }),
   deleteSound: (key) => api(`/admin/music/${key}`, { method: 'DELETE' }),
+  // Dress Up (M2 chunk 2.5C; backend 2.5A /admin/dressup). Full Admin + Content Editor; prices and the canvas size are
+  // Full Admin only (403 ROLE_FORBIDDEN). Every change is audited (dressup.*).
+  // { idols: [{ key, name: { en, gu }, canvas: { width, height }, base: null | { url, version, thumbnail, placeholder }, active,
+  //   categories: [{ key, name, layerOrder, items: [{ id, name, price, sortOrder, offset: { x, y }, placeholder, image, thumbnail,
+  //   active, ownedCount, … }] }] }], limits: { maxBytes, maxMb, thumbnailSize, maxOffset, maxPrice, maxShangars } }.
+  dressup: () => api('/admin/dressup'),
+  // { nameEn?, nameGu?, active?, canvasWidth?, canvasHeight? } → { idol }. Canvas: 409 CANVAS_LOCKED once real art exists.
+  updateIdol: (idol, b) => api(`/admin/dressup/idols/${idol}`, { method: 'PATCH', body: b }),
+  // PNG, exactly the canvas size (transparency optional). 201 first / 200 replaced: { idol, base }.
+  uploadBase: (idol, file, opts = {}) => upload(`/admin/dressup/idols/${idol}/base`, { method: 'PUT', file, ...opts }),
+  // Every category key of the idol exactly once, first = lowest layer. 400 ORDER_INVALID otherwise.
+  reorderCategories: (idol, categories) => api(`/admin/dressup/idols/${idol}/categories/order`, { method: 'PUT', body: { categories } }),
+  updateCategory: (idol, category, b) => api(`/admin/dressup/idols/${idol}/categories/${category}`, { method: 'PATCH', body: b }),   // { nameEn?, nameGu? }
+  reorderItems: (idol, category, itemIds) => api(`/admin/dressup/idols/${idol}/categories/${category}/items/order`, { method: 'PUT', body: { itemIds } }),
+  // Transparent PNG, exactly the canvas size. fields: idol, category, nameEn, nameGu?, price? (Full Admin), active?. 201 { item }.
+  // 400 IMAGE_SIZE_MISMATCH { width, height, expected } / IMAGE_NO_ALPHA / IMAGE_INVALID / FILE_TYPE_NOT_ALLOWED, 413 FILE_TOO_LARGE.
+  createItem: (file, fields, opts = {}) => upload('/admin/dressup/items', { file, fields, ...opts }),
+  // { nameEn?, nameGu?, price? (Full Admin; 409 FREE_ITEM_PRICE_LOCKED for a free item), sortOrder?, active?, offsetX?, offsetY? } → { item }.
+  updateItem: (id, b) => api(`/admin/dressup/items/${id}`, { method: 'PATCH', body: b }),
+  // Same rules as createItem; keeps the item, its price and owners and clears the placeholder flag. 200 { item }.
+  replaceItemImage: (id, file, opts = {}) => upload(`/admin/dressup/items/${id}/image`, { method: 'PUT', file, ...opts }),
+  // { deleted: true } or, when owned or in a saved look, { deleted: false, deactivated: true, ownedBy, savedShangars }.
+  deleteItem: (id) => api(`/admin/dressup/items/${id}`, { method: 'DELETE' }),
   setAgeGroup: (profileId, ageGroup, reason) => api(`/admin/users/profiles/${profileId}/age-group`, { method: 'PATCH', body: { ageGroup, reason } }),
   words: () => api('/admin/blocked-words'),
   addWord: (word, kind) => api('/admin/blocked-words', { method: 'POST', body: { word, kind } }),
