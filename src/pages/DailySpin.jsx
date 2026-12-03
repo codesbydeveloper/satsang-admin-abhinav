@@ -11,6 +11,40 @@ const parseRow = (r) => ({ label: r.label.trim(), sparks: wholeNumber(r.sparks, 
 const rowOk = (p) => Number.isFinite(p.sparks) && Number.isFinite(p.weight) && p.label.length <= SPIN_LIMITS.label;
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
+// "Show today's top winners in the app" (backend /admin/home/spin-winners, audited spin.winners_toggled). Usernames
+// only. Saves as soon as it is flipped; on an error the switch stays on the saved value.
+function WinnersSetting() {
+  const [setting, setSetting] = useState(null);
+  const load = useAction();
+  const save = useAction();
+  const toast = useToast();
+  useEffect(() => { load.run(async () => setSetting(await adminApi.spinWinners())); /* eslint-disable-next-line */ }, []);
+  const flip = (enabled) => save.run(async () => {
+    const r = await adminApi.saveSpinWinners(enabled);
+    setSetting(r); toast.show(r.enabled ? "Today's top winners are shown in the app" : "Today's top winners are hidden in the app");
+  });
+  return (
+    <div className="card spin-winners">
+      {load.error && <Err error={load.error} />}
+      {!setting && !load.error && <p className="muted">Loading…</p>}
+      {setting && (
+        <>
+          <label className="switch">
+            <input type="checkbox" role="switch" checked={setting.enabled} disabled={save.busy} onChange={(e) => flip(e.target.checked)} />
+            <span className="switch-track" aria-hidden="true" />
+            <span>Show today's top winners in the app</span>
+          </label>
+          <p className="muted">Usernames only (at most 5) of today's spins that landed on the highest reward; game day is New York time.
+            {setting.isDefault ? ` Using the server default (${setting.defaultEnabled ? 'on' : 'off'}).` : setting.updatedAt ? ` Last changed ${fmt(setting.updatedAt)}.` : ''}
+            {' '}Every change is recorded in the audit log.</p>
+          <Err error={save.error} />
+        </>
+      )}
+      {toast.element}
+    </div>
+  );
+}
+
 export default function DailySpin() {
   const [wheel, setWheel] = useState(null);
   const [rows, setRows] = useState([]);
@@ -41,6 +75,7 @@ export default function DailySpin() {
     <div className="page">
       <PageHead title="Daily Spin" subtitle="The Daily Spark Spin wheel: one spin every 24 hours per profile. The server picks a segment by its weight; a bigger weight is a bigger chance." />
       <p className="notice info" role="note"><Icon name="alert" size={16} /><span><strong>{CONFIRM_NOTE}</strong>{wheel?.isDefault ? ' The wheel still has the built-in starting values.' : wheel?.updatedAt ? ` Last changed ${fmt(wheel.updatedAt)}.` : ''}</span></p>
+      <WinnersSetting />
       <div className="card flush">
         {load.error && <div style={{ padding: '12px 20px 0' }}><Err error={load.error} /></div>}
         {!wheel && !load.error && <p className="muted" style={{ padding: 20 }}>Loading…</p>}

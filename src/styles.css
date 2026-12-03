@@ -424,6 +424,14 @@ table.spin-table input { width:100%; min-width:80px; } table.spin-table td.num i
 table.spin-table input[aria-invalid="true"], .streak-grid input[aria-invalid="true"] { border-color:var(--err); }
 table.spin-table tfoot td { border-top:1px solid var(--line); }
 .spin-summary { display:flex; gap:24px; flex-wrap:wrap; padding:14px 20px 0; }
+.spin-winners { margin-bottom:16px; } .spin-winners p { margin:8px 0 0; }
+label.switch { display:inline-flex; align-items:center; gap:10px; margin:0; font-weight:600; cursor:pointer; position:relative; }
+label.switch input { position:absolute; opacity:0; width:1px; height:1px; margin:0; }
+.switch-track { width:38px; height:22px; border-radius:11px; background:var(--line); position:relative; flex:none; transition:background .15s; }
+.switch-track::after { content:''; position:absolute; top:3px; left:3px; width:16px; height:16px; border-radius:50%; background:#fff; box-shadow:0 1px 2px rgba(0,0,0,.25); transition:transform .15s; }
+label.switch input:checked + .switch-track { background:var(--brand); } label.switch input:checked + .switch-track::after { transform:translateX(16px); }
+label.switch input:focus-visible + .switch-track { box-shadow:0 0 0 3px var(--ring); }
+label.switch input:disabled + .switch-track { opacity:.6; } label.switch:has(input:disabled) { cursor:default; }
 .spin-summary div { display:flex; flex-direction:column; gap:2px; } .spin-summary b { font-size:20px; }
 .streak-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:0 16px; }
 .streak-grid input { width:100%; }

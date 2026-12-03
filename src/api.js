@@ -205,6 +205,10 @@ export const adminApi = {
   // Daily Spin wheel: { isDefault, segments: [{ index, label, sparks, weight, chancePercent }], note }. PUT replaces the wheel.
   spinSegments: () => api('/admin/home/spin-segments'),
   saveSpinSegments: (segments) => api('/admin/home/spin-segments', { method: 'PUT', body: { segments } }),
+  // Daily Spin "today's top winners" (usernames only) in the app: { enabled, isDefault, defaultEnabled, updatedBy, updatedAt }.
+  // PUT { enabled } is audited spin.winners_toggled; off → the app's GET /spin/winners/today returns winners: [].
+  spinWinners: () => api('/admin/home/spin-winners'),
+  saveSpinWinners: (enabled) => api('/admin/home/spin-winners', { method: 'PUT', body: { enabled } }),
   // Streak Bonus: { isDefault, amounts: [day 1, day 2, …] } (days after the last repeat the last).
   streakBonus: () => api('/admin/home/streak-bonus'),
   saveStreakBonus: (amounts) => api('/admin/home/streak-bonus', { method: 'PUT', body: { amounts } }),

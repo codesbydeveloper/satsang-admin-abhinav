@@ -29,7 +29,7 @@ const WHEEL = { isDefault: true, updatedBy: null, updatedAt: null, note: 'Built-
 ] };
 const STREAK = { isDefault: true, amounts: [5, 10, 15, 20, 25, 30, 50], updatedBy: null, updatedAt: null, note: '' };
 
-let role; let donate;
+let role; let donate; let winners; let winnersFail;
 const calls = (re, method = 'GET') => global.fetch.mock.calls.filter(([u, o]) => re.test(u) && (o?.method || 'GET') === method);
 const bodyOf = (re, method) => JSON.parse(calls(re, method).at(-1)[1].body);
 let loc;
@@ -38,6 +38,7 @@ function Spy() { loc = useLocation(); return null; }
 beforeEach(() => {
   role = 'full_admin';
   donate = { donateUrl: '', isDefault: true, defaultDonateUrl: '', updatedBy: null, updatedAt: null };
+  winners = { enabled: true, isDefault: true, defaultEnabled: true, updatedBy: null, updatedAt: null }; winnersFail = false;
   sessionStorage.setItem('ssa_admin_token', 'tok');
   global.fetch = vi.fn((url, opts = {}) => {
     const m = opts.method || 'GET';
@@ -55,6 +56,11 @@ beforeEach(() => {
       return json(200, { ...WHEEL, isDefault: false, segments: body.segments.map((s, index) => ({ index, label: s.label || null, ...s, chancePercent: 0 })) });
     }
     if (url.endsWith('/admin/home/spin-segments')) return json(200, WHEEL);
+    if (url.endsWith('/admin/home/spin-winners') && m === 'PUT') {
+      if (winnersFail) return json(500, { error: { code: 'INTERNAL', message: 'Could not save' } });
+      winners = { ...winners, enabled: body.enabled, isDefault: false, updatedBy: 1, updatedAt: '2026-12-03T10:00:00.000Z' }; return json(200, winners);
+    }
+    if (url.endsWith('/admin/home/spin-winners')) return json(200, winners);
     if (url.endsWith('/admin/home/streak-bonus') && m === 'PUT') return json(200, { ...STREAK, isDefault: false, amounts: body.amounts });
     if (url.endsWith('/admin/home/streak-bonus')) return json(200, STREAK);
     if (url.endsWith('/admin/home/donate-url') && m === 'PUT') { donate = { ...donate, donateUrl: body.donateUrl, isDefault: false, updatedAt: '2026-11-26T10:00:00.000Z' }; return json(200, donate); }
@@ -231,6 +237,40 @@ test('Daily Spin: chance % and average per spin, live while editing; save asks f
   await screen.findByText('Daily Spin saved');
   expect(bodyOf(/spin-segments$/, 'PUT')).toEqual({ segments: [
     { label: '5 Sparks', sparks: 5, weight: 50 }, { sparks: 10, weight: 30 }, { label: 'Jackpot', sparks: 100, weight: 70 }, { sparks: 50, weight: 50 }] });
+});
+
+test("Daily Spin: \"Show today's top winners in the app\" switch saves on flip (off and on again)", async () => {
+  const user = userEvent.setup(); mount('/daily-spin');
+  const sw = await screen.findByRole('switch', { name: "Show today's top winners in the app" });
+  expect(sw).toBeChecked();
+  expect(screen.getByText(/Using the server default \(on\)/)).toBeInTheDocument();
+  expect(calls(/spin-winners/, 'PUT')).toHaveLength(0);
+
+  await user.click(sw);
+  await screen.findByText("Today's top winners are hidden in the app");
+  expect(bodyOf(/spin-winners$/, 'PUT')).toEqual({ enabled: false });
+  expect(sw).not.toBeChecked();
+  expect(screen.queryByText(/Using the server default/)).toBeNull();
+  expect(screen.getByText(/Last changed/)).toBeInTheDocument();
+
+  await user.click(sw);
+  await screen.findByText("Today's top winners are shown in the app");
+  expect(bodyOf(/spin-winners$/, 'PUT')).toEqual({ enabled: true });
+  expect(sw).toBeChecked();
+  expect(calls(/spin-winners/, 'PUT')).toHaveLength(2);
+  expect(calls(/spin-segments/, 'PUT')).toHaveLength(0);   // the wheel is not touched
+});
+
+test('Daily Spin: winners switch shows the saved value and the error when saving fails', async () => {
+  winners = { ...winners, enabled: false, defaultEnabled: false }; winnersFail = true;
+  const user = userEvent.setup(); mount('/daily-spin');
+  const sw = await screen.findByRole('switch', { name: "Show today's top winners in the app" });
+  expect(sw).not.toBeChecked();
+  expect(screen.getByText(/Using the server default \(off\)/)).toBeInTheDocument();
+  await user.click(sw);
+  expect(await screen.findByText(/Could not save/)).toBeInTheDocument();
+  expect(sw).not.toBeChecked();
+  expect(sw).toBeEnabled();
 });
 
 test('Streak: day 1–7 and every day after; save asks first and sends 8 amounts', async () => {
