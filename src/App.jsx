@@ -21,6 +21,8 @@ import Streak from './pages/Streak';
 import Donate from './pages/Donate';
 import Music from './pages/Music';
 import DressUp from './pages/DressUp';
+import Questions from './pages/Questions';
+import QuizGroups from './pages/QuizGroups';
 
 export default function App() {
   const { admin, ready, isFull } = useAuth();
@@ -32,7 +34,7 @@ export default function App() {
   if (pathname === '/accept-invite') return <AcceptInvite />;
   if (!ready) return <p className="center muted">Loading…</p>;
   if (!admin) return <Login />;
-  // Content Editors only see their dashboard, News & Updates, Music, Dress Up and the blocked-words list (backend enforces this too).
+  // Content Editors only see their dashboard, News & Updates, Music, Dress Up, Questions, Quiz groups and the blocked-words list (backend enforces this too).
   const home = '/dashboard';
   return (
     <Routes>
@@ -55,6 +57,8 @@ export default function App() {
         <Route path="/news" element={<News />} />
         <Route path="/music" element={<Music />} />
         <Route path="/dressup" element={<DressUp />} />
+        <Route path="/questions" element={<Questions />} />
+        <Route path="/quiz-groups" element={<QuizGroups />} />
         <Route path="/blocked-words" element={<BlockedWords />} />
         <Route path="/account" element={<Account />} />
         <Route path="*" element={<Navigate to={home} replace />} />

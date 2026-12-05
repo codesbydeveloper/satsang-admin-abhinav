@@ -8,7 +8,7 @@ import { Spark } from './brand';
 
 const TITLES = [
   ['/dashboard', 'Dashboard'], ['/users', 'Users'], ['/deletion-requests', 'Deletion requests'], ['/referrals', 'Referrals'], ['/blocked-words', 'Blocked words'],
-  ['/admins', 'Admins'], ['/audit-log', 'Audit log'], ['/sparks-settings', 'Sparks settings'], ['/news', 'News & Updates'], ['/music', 'Music'], ['/dressup', 'Dress Up'], ['/daily-spin', 'Daily Spin'], ['/streak', 'Streak'],
+  ['/admins', 'Admins'], ['/audit-log', 'Audit log'], ['/sparks-settings', 'Sparks settings'], ['/news', 'News & Updates'], ['/music', 'Music'], ['/dressup', 'Dress Up'], ['/questions', 'Questions'], ['/quiz-groups', 'Quiz groups'], ['/daily-spin', 'Daily Spin'], ['/streak', 'Streak'],
   ['/feedback', 'Feedback'], ['/donate', 'Donate'], ['/account', 'My account'],
 ];
 export const initials = (s = '') => s.replace(/@.*/, '').split(/[\s._-]+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || '?';
@@ -36,6 +36,8 @@ export default function Layout() {
           {item('/news', 'news', 'News & Updates')}
           {item('/music', 'music', 'Music')}
           {item('/dressup', 'shirt', 'Dress Up')}
+          {item('/questions', 'quiz', 'Questions')}
+          {item('/quiz-groups', 'folder', 'Quiz groups')}
           {isFull && <>
             <div className="nav-label">People</div>
             {item('/users', 'users', 'Users')}

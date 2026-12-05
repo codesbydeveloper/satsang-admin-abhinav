@@ -1,0 +1,460 @@
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import App from '../App';
+import { AuthProvider } from '../auth';
+import {
+  addOption, changeType, emptyForm, filterParams, fromQuestion, imageError, markCorrect, moveOption, patchOf, removeOption,
+  sheetError, shuffleItems, skipReason, structureProblems, toBody,
+} from '../questions';
+
+// M3 chunk 3.1B: Question Bank in the Admin Panel (backend 3.1A /admin/questions, /admin/quiz-groups).
+
+const json = (status, body) => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body) });
+const fileReply = (name) => Promise.resolve({ ok: true, status: 200, headers: { get: () => `attachment; filename="${name}"` }, blob: () => Promise.resolve(new Blob(['x'])) });
+const GROUPS = [
+  { id: 1, mode: 'satsang', name: { en: 'Sabha 1-10', gu: 'સભા ૧-૧૦' }, type: 'sabha_range', active: true, sortOrder: 1, questions: 3, published: 2 },
+  { id: 2, mode: 'satsang', name: { en: 'Sabha 11-20', gu: null }, type: 'sabha_range', active: true, sortOrder: 2, questions: 0, published: 0 },
+  { id: 6, mode: 'sanatan', name: { en: 'Bhagavad Gita', gu: 'ભગવદ્ ગીતા' }, type: 'topic', active: true, sortOrder: 1, questions: 1, published: 1 },
+];
+const opt = (id, en, gu, extra = {}) => ({ id, text: { en, gu }, isCorrect: false, correctPosition: null, ...extra });
+const question = (o = {}) => ({
+  id: 11, mode: 'satsang', quizGroup: { id: 1, mode: 'satsang', name: GROUPS[0].name, type: 'sabha_range' }, type: 'multiple_choice', status: 'draft',
+  text: { en: 'Who founded the Sampraday?', gu: 'સંપ્રદાયની સ્થાપના કોણે કરી?' }, explanation: { en: null, gu: null }, difficulty: 'easy', useIn: 'both',
+  ageGroups: ['Bals/Balikas A', 'Bals/Balikas B'],
+  options: [opt(1, 'Bhagwan Swaminarayan', 'ભગવાન સ્વામિનારાયણ', { isCorrect: true }), opt(2, 'Gunatitanand Swami', 'ગુણાતીતાનંદ સ્વામી')],
+  languages: { en: true, gu: true }, image: null, imageFileName: null, sample: false, publishProblems: [],
+  stats: { timesAnswered: 40, timesCorrect: 30, correctRate: 0.75 }, ...o,
+});
+
+let role; let state; let xhrs; let xhrHandler;
+const calls = (re, method = 'GET') => global.fetch.mock.calls.filter(([u, o]) => re.test(u) && (o?.method || 'GET') === method);
+const bodyOf = (re, method) => JSON.parse(calls(re, method).at(-1)[1].body);
+
+class FakeXHR {
+  constructor() { this.headers = {}; this.upload = {}; xhrs.push(this); }
+  open(method, url) { this.method = method; this.url = url; }
+  setRequestHeader(k, v) { this.headers[k] = v; }
+  send(form) { this.form = form; queueMicrotask(() => xhrHandler(this)); }
+  abort() { this.onabort?.(); }
+  reply(status, body) { this.status = status; this.responseText = JSON.stringify(body); this.onload?.(); }
+}
+
+beforeEach(() => {
+  role = 'content_editor';
+  state = {
+    questions: [
+      question(),
+      question({ id: 12, status: 'published', text: { en: 'Arrange the Yugas', gu: null }, type: 'arrange_order', quizGroup: null, ageGroups: [],
+        stats: { timesAnswered: 0, timesCorrect: 0, correctRate: null }, publishProblems: [{ field: 'textGu', message: 'Add the Gujarati question' }],
+        options: [opt(21, 'Treta', 'ત્રેતા', { correctPosition: 2 }), opt(22, 'Satya', 'સત્ય', { correctPosition: 1 }), opt(23, 'Kali', 'કળિ', { correctPosition: 3 })] }),
+    ],
+    groups: GROUPS.map((g) => ({ ...g })),
+  };
+  xhrs = [];
+  xhrHandler = (x) => x.reply(200, {});
+  global.XMLHttpRequest = FakeXHR;
+  global.URL.createObjectURL = vi.fn(() => 'blob:x');
+  global.URL.revokeObjectURL = vi.fn();
+  sessionStorage.setItem('ssa_admin_token', 'tok');
+  global.fetch = vi.fn((url, opts = {}) => {
+    const m = opts.method || 'GET';
+    const body = opts.body ? JSON.parse(opts.body) : null;
+    const path = url.replace(/^.*\/api\/v1/, '').split('?')[0];
+    if (path === '/admin/auth/me') return json(200, { admin: { id: 1, email: 'e@x.org', name: 'Editor', role } });
+    if (path.startsWith('/admin/dashboard')) return json(503, { error: { code: 'UNAVAILABLE', message: 'not needed' } });
+    if (path.startsWith('/admin/deletion-requests')) return json(200, { counts: { pending: 0 }, rows: [], total: 0 });
+    if (path === '/admin/quiz-groups' && m === 'GET') {
+      const mode = new URL(url).searchParams.get('mode');
+      return json(200, { quizGroups: state.groups.filter((g) => !mode || g.mode === mode) });
+    }
+    if (path === '/admin/quiz-groups/order' && m === 'PUT') return json(200, body);
+    if (path === '/admin/quiz-groups' && m === 'POST') {
+      const g = { id: 30, mode: body.mode, name: { en: body.nameEn, gu: body.nameGu }, type: body.type, active: body.active, questions: 0, published: 0 };
+      state.groups.push(g); return json(201, { quizGroup: g });
+    }
+    let mm = /^\/admin\/quiz-groups\/(\d+)$/.exec(path);
+    if (mm && m === 'PATCH') {
+      const g = state.groups.find((x) => x.id === Number(mm[1]));
+      Object.assign(g, 'active' in body ? { active: body.active } : {});
+      return json(200, { quizGroup: g });
+    }
+    if (mm && m === 'DELETE') {
+      const g = state.groups.find((x) => x.id === Number(mm[1]));
+      if (g.questions) return json(409, { error: { code: 'QUIZ_GROUP_IN_USE', message: `${g.questions} question(s) use this quiz group: move them or deactivate the group instead` } });
+      state.groups = state.groups.filter((x) => x !== g); return json(200, { deleted: true, id: g.id });
+    }
+    if (path === '/admin/questions' && m === 'GET') return json(200, { questions: state.questions, page: 1, pageSize: 25, total: state.questions.length });
+    if (path === '/admin/questions' && m === 'POST') {
+      const q = question({ id: 50, mode: body.mode, type: body.type, text: { en: body.textEn, gu: body.textGu }, ageGroups: body.ageGroups,
+        options: body.options.map((o, i) => opt(100 + i, o.textEn, o.textGu, { isCorrect: !!o.isCorrect, correctPosition: o.correctPosition ?? null })),
+        publishProblems: body.textGu ? [] : [{ field: 'textGu', message: 'Add the Gujarati question' }], stats: { timesAnswered: 0, timesCorrect: 0, correctRate: null } });
+      state.questions.push(q); return json(201, { question: q });
+    }
+    if (path === '/admin/questions/counts') {
+      const cell = (n) => ({ published: n, warning: n < 20 });
+      return json(200, { threshold: 20, useIn: 'all', modes: [
+        { mode: 'satsang', ...cell(25), withoutGroup: 0, ageGroups: [{ key: 'Shishu', label: 'Shishu', ...cell(25) }, { key: 'Vadil', label: 'Vadil', ...cell(3) }],
+          quizGroups: [{ id: 1, name: GROUPS[0].name, active: true, ...cell(25), ageGroups: [{ key: 'Shishu', ...cell(25) }, { key: 'Vadil', ...cell(3) }] }] },
+        { mode: 'sanatan', ...cell(0), withoutGroup: 0, ageGroups: [{ key: 'Shishu', label: 'Shishu', ...cell(0) }, { key: 'Vadil', label: 'Vadil', ...cell(0) }], quizGroups: [] },
+      ] });
+    }
+    if (path === '/admin/questions/export.csv') return fileReply('satsang-spark-questions-2026-12-05.csv');
+    if (path === '/admin/questions/template') return fileReply('Satsang-Spark-Question-Template.xlsx');
+    mm = /^\/admin\/questions\/import\/(\w+)\/confirm$/.exec(path);
+    if (mm) return json(201, { imported: 1, questionIds: [60], createdQuizGroups: [{ id: 31, mode: 'sanatan', name: 'Puranas' }], summary: { rows: 3, ready: 1, errors: 1, skipped: 1, newQuizGroups: [] }, rows: [] });
+    mm = /^\/admin\/questions\/(\d+)(?:\/(publish|unpublish|archive|duplicate))?$/.exec(path);
+    if (mm) {
+      const q = state.questions.find((x) => x.id === Number(mm[1]));
+      const action = mm[2];
+      if (action === 'duplicate') { const c = { ...q, id: 70, status: 'draft' }; state.questions.push(c); return json(201, { question: c }); }
+      if (action) {
+        const to = { publish: 'published', unpublish: 'draft', archive: 'archived' }[action];
+        if (q.status === to) return json(409, { error: { code: 'STATUS_CONFLICT', message: 'already' } });
+        if (action === 'publish' && q.publishProblems.length) return json(400, { error: { code: 'QUESTION_NOT_PUBLISHABLE', message: q.publishProblems[0].message, details: q.publishProblems } });
+        q.status = to; return json(200, { question: q });
+      }
+      if (m === 'PATCH') {
+        if (body.textGu) { q.text = { ...q.text, gu: body.textGu }; q.publishProblems = []; }
+        if (body.difficulty) q.difficulty = body.difficulty;
+        return json(200, { question: q });
+      }
+      if (m === 'DELETE') return json(200, q.status === 'draft' ? { deleted: true, archived: false, id: q.id } : { deleted: false, archived: true, id: q.id });
+      return json(200, { question: q });
+    }
+    return json(404, { error: { code: 'NOT_FOUND', message: `unmocked ${m} ${path}` } });
+  });
+});
+afterEach(() => { vi.clearAllMocks(); sessionStorage.clear(); });
+
+const mount = (path = '/questions') => render(<MemoryRouter initialEntries={[path]}><AuthProvider><App /></AuthProvider></MemoryRouter>);
+const table = async () => screen.findByRole('table', { name: 'Questions' });
+
+describe('helpers', () => {
+  test('arrange: the list order is the correct order; loading sorts by correctPosition', () => {
+    const f = fromQuestion(question({ type: 'arrange_order', options: [opt(1, 'B', 'બ', { correctPosition: 2 }), opt(2, 'A', 'અ', { correctPosition: 1 })] }));
+    expect(f.options.map((o) => o.textEn)).toEqual(['A', 'B']);
+    const moved = moveOption(f, 0, 1);
+    expect(toBody(moved).options).toEqual([{ textEn: 'B', textGu: 'બ', correctPosition: 1 }, { textEn: 'A', textGu: 'અ', correctPosition: 2 }]);
+  });
+
+  test('type changes: True / False gets its fixed options; multiple choice keeps one correct', () => {
+    let f = emptyForm();
+    f = changeType(f, 'true_false');
+    expect(f.options.map((o) => [o.textEn, o.textGu, o.isCorrect])).toEqual([['True', 'સાચું', true], ['False', 'ખોટું', false]]);
+    expect(addOption(f)).toBe(f);
+    expect(removeOption(f, 0)).toBe(f);
+    f = changeType(changeType(emptyForm(), 'multi_select'), 'multiple_choice');
+    expect(f.options.filter((o) => o.isCorrect)).toHaveLength(1);
+    expect(changeType(emptyForm(), 'arrange_order').options.every((o) => !o.isCorrect)).toBe(true);
+  });
+
+  test('correct marking: radio for one, checkboxes for multi-select', () => {
+    const f = emptyForm();
+    expect(markCorrect(f, 2).options.map((o) => o.isCorrect)).toEqual([false, false, true]);
+    const m = { ...f, type: 'multi_select' };
+    expect(markCorrect(markCorrect(m, 1, true), 2, true).options.map((o) => o.isCorrect)).toEqual([true, true, true]);
+  });
+
+  test('option limits per type', () => {
+    let f = emptyForm();
+    for (let i = 0; i < 5; i++) f = addOption(f);
+    expect(f.options).toHaveLength(6);
+    f = removeOption(removeOption(removeOption(removeOption(f, 0), 0), 0), 0);
+    expect(f.options).toHaveLength(2);
+    expect(removeOption(f, 0).options).toHaveLength(2);
+    expect(f.options.some((o) => o.isCorrect)).toBe(true);   // removing the correct one marks the first
+  });
+
+  test('patch sends only changed fields, and the options when the type changes', () => {
+    const a = fromQuestion(question());
+    expect(patchOf(a, { ...a, difficulty: 'hard' })).toEqual({ difficulty: 'hard' });
+    const b = changeType(a, 'multi_select');
+    expect(Object.keys(patchOf(a, b)).sort()).toEqual(['options', 'type']);
+  });
+
+  test('structure problems mirror the server type rules', () => {
+    const f = emptyForm();
+    expect(structureProblems(f).map((p) => p.message)).toEqual(expect.arrayContaining(['Write the question (English or Gujarati)', 'Option 1 has no text']));
+    const ok = { ...f, textEn: 'Q', options: f.options.map((o, i) => ({ ...o, textEn: `O${i}` })) };
+    expect(structureProblems(ok)).toEqual([]);
+    expect(structureProblems({ ...ok, type: 'multi_select', options: ok.options.map((o) => ({ ...o, isCorrect: false })) })[0].message).toBe('Mark at least 1 correct option');
+  });
+
+  test('arrange preview shuffle never shows the correct order', () => {
+    const items = ['a', 'b', 'c'];
+    expect(shuffleItems(items, () => 0.99)).not.toEqual(items);   // this random alone gives the same order
+    for (let i = 0; i < 50; i++) expect(shuffleItems(items)).not.toEqual(items);
+    expect(shuffleItems(['a'])).toEqual(['a']);
+  });
+
+  test('file checks and labels', () => {
+    expect(imageError(new File(['x'], 'a.gif'))).toMatch(/PNG or JPEG/);
+    expect(imageError(new File(['x'], 'a.png'))).toBeNull();
+    expect(sheetError(new File(['x'], 'q.pdf'))).toMatch(/\.xlsx or \.csv/);
+    expect(sheetError(new File(['x'], 'q.CSV'))).toBeNull();
+    expect(skipReason({ reason: 'already_in_bank', questionId: 4 })).toBe('Already in the bank (#4)');
+    expect(filterParams({ mode: 'satsang', search: '  Gita ' })).toMatchObject({ mode: 'satsang', search: 'Gita' });
+  });
+});
+
+describe('Questions page', () => {
+  test('Content Editor sees Questions and Quiz groups in the sidebar; list shows the columns', async () => {
+    mount();
+    const nav = await screen.findByRole('navigation', { name: 'Main' });
+    expect(within(nav).getByRole('link', { name: /Questions/ })).toBeInTheDocument();
+    expect(within(nav).getByRole('link', { name: /Quiz groups/ })).toBeInTheDocument();
+    const t = await table();
+    const row = (await within(t).findByText('Who founded the Sampraday?')).closest('tr');
+    expect(within(row).getByText('સંપ્રદાયની સ્થાપના કોણે કરી?')).toBeInTheDocument();
+    expect(within(row).getByText('Multiple choice')).toBeInTheDocument();
+    expect(within(row).getByText('Sabha 1-10')).toBeInTheDocument();
+    expect(within(row).getByText('Bals/Balikas A')).toBeInTheDocument();
+    expect(within(row).getByText('75%')).toBeInTheDocument();
+    const row2 = within(t).getByText('Arrange the Yugas').closest('tr');
+    expect(within(row2).getByText('No Gujarati')).toBeInTheDocument();
+    expect(within(row2).getByText('None')).toBeInTheDocument();
+    expect(within(row2).getByText('Published')).toBeInTheDocument();
+  });
+
+  test('filters are sent to the list and to the CSV export', async () => {
+    const user = userEvent.setup();
+    mount();
+    await table();
+    await user.selectOptions(screen.getByLabelText('Mode'), 'satsang');
+    await user.selectOptions(screen.getByLabelText('Status'), 'draft');
+    await user.selectOptions(screen.getByLabelText('Quiz group'), '1');
+    await user.type(screen.getByLabelText('Search questions'), 'Gita{Enter}');
+    await waitFor(() => {
+      const u = new URL(calls(/\/admin\/questions\?/).at(-1)[0]);
+      expect(Object.fromEntries(u.searchParams)).toMatchObject({ mode: 'satsang', status: 'draft', quizGroupId: '1', search: 'Gita', page: '1', pageSize: '25' });
+    });
+    await user.click(screen.getByRole('button', { name: /Export CSV/ }));
+    await waitFor(() => expect(calls(/export\.csv/)).toHaveLength(1));
+    const u = new URL(calls(/export\.csv/)[0][0]);
+    expect(Object.fromEntries(u.searchParams)).toEqual({ mode: 'satsang', status: 'draft', quizGroupId: '1', search: 'Gita' });
+    expect(await screen.findByText('CSV downloaded')).toBeInTheDocument();
+  });
+
+  test('bulk publish: skips questions already published and lists the ones that fail', async () => {
+    const user = userEvent.setup();
+    state.questions.push(question({ id: 13, text: { en: 'Needs Gujarati', gu: null }, publishProblems: [{ field: 'textGu', message: 'Add the Gujarati question' }] }));
+    mount();
+    await table();
+    await user.click(await screen.findByLabelText('Select all on this page'));
+    const bar = screen.getByRole('region', { name: 'Bulk actions' });
+    expect(within(bar).getByText('3 selected')).toBeInTheDocument();
+    await user.click(within(bar).getByRole('button', { name: 'Publish' }));
+    expect(await screen.findByText('1 question published.')).toBeInTheDocument();
+    expect(screen.getByText(/1 already were/)).toBeInTheDocument();
+    expect(screen.getByText('#13: Add the Gujarati question')).toBeInTheDocument();
+    expect(calls(/\/admin\/questions\/12\/publish/, 'POST')).toHaveLength(0);
+    expect(calls(/\/admin\/questions\/(11|13)\/publish/, 'POST')).toHaveLength(2);
+  });
+
+  test('new question: save draft sends the body, then shows what still blocks publishing from the server', async () => {
+    const user = userEvent.setup();
+    mount();
+    await table();
+    await user.click(screen.getByRole('button', { name: /New question/ }));
+    const d = await screen.findByRole('dialog', { name: 'New question' });
+    expect(within(d).getByText('Save the draft to see what still blocks publishing.')).toBeInTheDocument();
+    // a picture needs a saved question first
+    expect(within(d).getByText('Save the draft first, then add a picture.')).toBeInTheDocument();
+    await user.click(within(d).getByRole('button', { name: 'Save draft' }));
+    expect(within(d).getByText('Write the question (English or Gujarati)')).toBeInTheDocument();
+    expect(calls(/\/admin\/questions$/, 'POST')).toHaveLength(0);
+
+    await user.selectOptions(within(d).getByLabelText('Quiz group'), '1');
+    await user.click(within(d).getByLabelText('Vadil'));
+    await user.type(within(d).getAllByLabelText('English')[0], 'Who wrote the Vachanamrut?');
+    await user.type(within(d).getByLabelText('Option 1 English'), 'Bhagwan Swaminarayan');
+    await user.type(within(d).getByLabelText('Option 2 English'), 'Someone else');
+    await user.type(within(d).getByLabelText('Option 3 English'), 'Nobody');
+    await user.click(within(d).getByLabelText('Option 2 is correct'));
+    await user.click(within(d).getByRole('button', { name: 'Save draft' }));
+    await waitFor(() => expect(calls(/\/admin\/questions$/, 'POST')).toHaveLength(1));
+    expect(bodyOf(/\/admin\/questions$/, 'POST')).toEqual({
+      mode: 'satsang', quizGroupId: 1, type: 'multiple_choice', difficulty: 'easy', useIn: 'both', ageGroups: ['Vadil'],
+      textEn: 'Who wrote the Vachanamrut?', textGu: null, explanationEn: null, explanationGu: null,
+      options: [{ textEn: 'Bhagwan Swaminarayan', textGu: null, isCorrect: false }, { textEn: 'Someone else', textGu: null, isCorrect: true }, { textEn: 'Nobody', textGu: null, isCorrect: false }],
+    });
+    const d2 = await screen.findByRole('dialog', { name: 'Question #50' });
+    expect(within(d2).getByRole('list', { name: 'What still blocks publishing' })).toHaveTextContent('Add the Gujarati question');
+    expect(within(d2).getByText('Draft #50 saved')).toBeInTheDocument();
+  });
+
+  test('publish a draft: saves the change first, then publishes; the server refusal lists its problems', async () => {
+    const user = userEvent.setup();
+    state.questions[0].publishProblems = [{ field: 'image', message: 'Upload the picture "gita.png" first' }];
+    mount();
+    await user.click(await screen.findByRole('button', { name: 'Edit question 11' }));
+    const d = await screen.findByRole('dialog', { name: 'Question #11' });
+    await user.selectOptions(within(d).getByLabelText('Difficulty'), 'hard');
+    await user.click(within(d).getByRole('button', { name: 'Publish' }));
+    await waitFor(() => expect(calls(/\/admin\/questions\/11\/publish/, 'POST')).toHaveLength(1));
+    expect(bodyOf(/\/admin\/questions\/11$/, 'PATCH')).toEqual({ difficulty: 'hard' });
+    expect(within(d).getByRole('list', { name: 'Problems from the server' })).toHaveTextContent('Upload the picture "gita.png" first');
+
+    state.questions[0].publishProblems = [];
+    await user.click(within(d).getByRole('button', { name: 'Publish' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Question #11' })).not.toBeInTheDocument());
+    expect(await screen.findByText('Question #11 published')).toBeInTheDocument();
+  });
+
+  test('True / False is fixed; arrange items move and the preview shows them shuffled in both languages', async () => {
+    const user = userEvent.setup();
+    mount();
+    await user.click(await screen.findByRole('button', { name: 'Edit question 12' }));
+    const d = await screen.findByRole('dialog', { name: 'Question #12' });
+    // loaded in the correct order: Satya, Treta, Kali
+    expect(within(d).getByLabelText('Option 1 English')).toHaveValue('Satya');
+    const en = within(d).getByRole('region', { name: 'English preview' });
+    const gu = within(d).getByRole('region', { name: 'Gujarati preview' });
+    const shown = within(en).getAllByRole('listitem').map((li) => li.textContent.replace('≡', ''));
+    expect(shown).not.toEqual(['Satya', 'Treta', 'Kali']);
+    expect(within(gu).getAllByRole('listitem')).toHaveLength(3);
+    expect(within(gu).getByText('Gujarati missing')).toBeInTheDocument();   // question text has no Gujarati
+
+    await user.click(within(d).getByRole('button', { name: 'Move item 1 down' }));
+    expect(within(d).getByLabelText('Option 1 English')).toHaveValue('Treta');
+
+    await user.selectOptions(within(d).getByLabelText('Type'), 'true_false');
+    expect(within(d).getAllByText('True').length).toBeGreaterThan(1);   // the fixed option + both previews
+    expect(within(d).queryByRole('button', { name: /Add option/ })).not.toBeInTheDocument();
+    expect(within(d).queryByLabelText('Option 1 English')).not.toBeInTheDocument();
+    expect(within(d).getByLabelText('Option 1 is correct')).toBeChecked();
+  });
+
+  test('duplicate opens the copy; delete is Full Admin only', async () => {
+    const user = userEvent.setup();
+    mount();
+    await user.click(await screen.findByRole('button', { name: 'Edit question 11' }));
+    let d = await screen.findByRole('dialog', { name: 'Question #11' });
+    expect(within(d).queryByRole('button', { name: /Delete/ })).not.toBeInTheDocument();
+    await user.click(within(d).getByRole('button', { name: /Duplicate/ }));
+    d = await screen.findByRole('dialog', { name: 'Question #70' });
+    expect(within(d).getByText(/Copy saved as draft #70/)).toBeInTheDocument();
+  });
+
+  test('Full Admin: deleting a published question archives it instead', async () => {
+    role = 'full_admin';
+    const user = userEvent.setup();
+    mount();
+    await user.click(await screen.findByRole('button', { name: 'Edit question 12' }));
+    const d = await screen.findByRole('dialog', { name: 'Question #12' });
+    await user.click(within(d).getByRole('button', { name: /Delete/ }));
+    const m = await screen.findByRole('dialog', { name: 'Archive instead of delete' });
+    await user.click(within(m).getByRole('button', { name: 'Archive question' }));
+    expect(await screen.findByText('Question #12 archived (it was published)')).toBeInTheDocument();
+    expect(calls(/\/admin\/questions\/12$/, 'DELETE')).toHaveLength(1);
+  });
+
+  test('picture upload for a saved question', async () => {
+    const user = userEvent.setup();
+    xhrHandler = (x) => x.reply(200, { question: question({ image: { url: 'http://localhost:3000/media/questions/a.png', version: 'v1', width: 400, height: 300 }, imageFileName: 'a.png' }) });
+    mount();
+    await user.click(await screen.findByRole('button', { name: 'Edit question 11' }));
+    const d = await screen.findByRole('dialog', { name: 'Question #11' });
+    await user.upload(within(d).getByLabelText('Question picture'), new File(['png'], 'a.png', { type: 'image/png' }));
+    expect(await within(d).findByAltText('Question picture')).toHaveAttribute('src', 'http://localhost:3000/media/questions/a.png?v=v1');
+    expect(xhrs[0].method).toBe('PUT');
+    expect(xhrs[0].url).toMatch(/\/admin\/questions\/11\/image$/);
+  });
+
+  test('counts tab highlights groups below 20', async () => {
+    const user = userEvent.setup();
+    mount();
+    await user.click(await screen.findByRole('button', { name: 'Published counts' }));
+    const sat = await screen.findByRole('region', { name: 'Satsang counts' });
+    const row = within(sat).getByRole('rowheader', { name: 'Sabha 1-10' }).closest('tr');
+    const cells = within(row).getAllByRole('cell');
+    expect(cells[0]).toHaveTextContent('25');
+    expect(cells[0]).not.toHaveClass('count-warn');
+    expect(cells[2]).toHaveTextContent('3');
+    expect(cells[2]).toHaveClass('count-warn');
+    expect(within(screen.getByRole('region', { name: 'Sanatan counts' })).getByText('0 published')).toHaveClass('warn');
+    await user.click(screen.getByRole('button', { name: 'Games' }));
+    await waitFor(() => expect(calls(/counts\?useIn=games/)).toHaveLength(1));
+  });
+
+  test('import: template, preview with row errors / warnings, confirm as drafts', async () => {
+    const user = userEvent.setup({ applyAccept: false });
+    xhrHandler = (x) => x.reply(200, { importId: 'a'.repeat(32), fileName: 'q.xlsx', expiresAt: '2026-12-05T11:00:00Z',
+      summary: { rows: 3, ready: 1, errors: 1, skipped: 1, newQuizGroups: [{ mode: 'sanatan', name: 'Puranas' }] },
+      rows: [
+        { row: 2, status: 'ready', errors: [], warnings: [{ column: 'Quiz group / Topic', message: 'New Sanatan quiz group "Puranas" will be created' }],
+          question: { mode: 'sanatan', type: 'multiple_choice', text: { en: 'Who wrote the Puranas?', gu: 'પુરાણો કોણે લખ્યા?' }, quizGroup: 'Puranas', ageGroups: ['Vadil'], options: 4 } },
+        { row: 3, status: 'error', errors: [{ column: 'Correct answer', message: 'Mark exactly 1 correct option (now 0)' }], warnings: [] },
+        { row: 4, status: 'skipped', reason: 'example', errors: [], warnings: [] },
+      ] });
+    mount();
+    await user.click(await screen.findByRole('button', { name: /Import/ }));
+    const d = await screen.findByRole('dialog', { name: 'Import questions' });
+    await user.click(within(d).getByRole('button', { name: /Template \(\.xlsx\)/ }));
+    await waitFor(() => expect(calls(/template\?format=xlsx/)).toHaveLength(1));
+
+    await user.upload(within(d).getByLabelText('Question sheet'), new File(['x'], 'q.pdf'));
+    expect(within(d).getByRole('alert')).toHaveTextContent('Upload the question sheet as .xlsx or .csv.');
+    await user.upload(within(d).getByLabelText('Question sheet'), new File(['x'], 'q.xlsx'));
+    const t = await within(d).findByRole('table', { name: 'Import preview' });
+    expect(within(t).getByText('Who wrote the Puranas?')).toBeInTheDocument();
+    expect(within(t).getByText(/Mark exactly 1 correct option/)).toBeInTheDocument();
+    expect(within(t).getByText(/will be created/)).toBeInTheDocument();
+    expect(within(t).getByText('Example row')).toBeInTheDocument();
+    expect(xhrs[0].url).toMatch(/\/admin\/questions\/import\/preview$/);
+
+    await user.click(within(d).getByRole('button', { name: 'Errors' }));
+    expect(within(t).queryByText('Who wrote the Puranas?')).not.toBeInTheDocument();
+
+    await user.click(within(d).getByRole('button', { name: 'Import 1 question as drafts' }));
+    expect(await within(d).findByText(/New quiz groups: Puranas \(Sanatan\)/)).toBeInTheDocument();
+    expect(calls(/import\/a{32}\/confirm/, 'POST')).toHaveLength(1);
+    await user.click(within(d).getByRole('button', { name: 'Done' }));
+    expect(await screen.findByText('1 question imported as drafts')).toBeInTheDocument();
+  });
+});
+
+describe('Quiz groups page', () => {
+  test('per mode list; move down saves the whole order; active toggle', async () => {
+    const user = userEvent.setup();
+    mount('/quiz-groups');
+    const t = await screen.findByRole('table', { name: 'Quiz groups' });
+    await within(t).findByText('Sabha 1-10');
+    expect(within(t).getByText('સભા ૧-૧૦')).toBeInTheDocument();
+    expect(within(t).getByText('No Gujarati name')).toBeInTheDocument();
+    expect(within(t).queryByText('Bhagavad Gita')).not.toBeInTheDocument();
+    expect(within(t).queryByRole('button', { name: /Delete/ })).not.toBeInTheDocument();   // Content Editor
+
+    await user.click(within(t).getByRole('button', { name: 'Move Sabha 1-10 down' }));
+    await waitFor(() => expect(calls(/quiz-groups\/order/, 'PUT')).toHaveLength(1));
+    expect(bodyOf(/quiz-groups\/order/, 'PUT')).toEqual({ mode: 'satsang', ids: [2, 1] });
+    expect(within(t).getAllByRole('row')[1]).toHaveTextContent('Sabha 11-20');
+
+    await user.click(within(t).getByRole('switch', { name: 'Sabha 11-20 active' }));
+    await waitFor(() => expect(bodyOf(/quiz-groups\/2$/, 'PATCH')).toEqual({ active: false }));
+    expect(await screen.findByText(/Sabha 11-20 is inactive/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Sanatan' }));
+    expect(await within(screen.getByRole('table', { name: 'Quiz groups' })).findByText('Bhagavad Gita')).toBeInTheDocument();
+  });
+
+  test('add a group; Full Admin delete refused while questions use it shows the message', async () => {
+    role = 'full_admin';
+    const user = userEvent.setup();
+    mount('/quiz-groups');
+    await screen.findByText('Sabha 1-10');
+    await user.click(screen.getByRole('button', { name: /New quiz group/ }));
+    const m = await screen.findByRole('dialog', { name: 'New Satsang quiz group' });
+    await user.type(within(m).getByLabelText('Name (English)'), 'Sabha 51-60');
+    await user.click(within(m).getByRole('button', { name: 'Add quiz group' }));
+    await waitFor(() => expect(bodyOf(/\/admin\/quiz-groups$/, 'POST')).toEqual({ mode: 'satsang', nameEn: 'Sabha 51-60', nameGu: null, type: 'sabha_range', active: true }));
+    expect(await screen.findByText('Sabha 51-60')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Delete Sabha 1-10' }));
+    const del = await screen.findByRole('dialog', { name: 'Delete this quiz group?' });
+    await user.click(within(del).getByRole('button', { name: 'Delete' }));
+    expect(await within(del).findByRole('alert')).toHaveTextContent('3 question(s) use this quiz group: move them or deactivate the group instead');
+  });
+});

@@ -29,7 +29,7 @@ export function Modal({ title, tone, onClose, children }) {
 }
 
 // Side panel that slides in from the right. Escape closes it unless a popup is open on top.
-export function Drawer({ title, onClose, footer, children }) {
+export function Drawer({ title, onClose, footer, wide, children }) {
   const id = useId();
   const box = useRef(null);
   const close = useRef(onClose);
@@ -43,7 +43,7 @@ export function Drawer({ title, onClose, footer, children }) {
   }, []);
   return (
     <div className="drawer-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <aside className="drawer" role="dialog" aria-modal="true" aria-labelledby={id} ref={box} tabIndex={-1}>
+      <aside className={`drawer${wide ? ' wide' : ''}`} role="dialog" aria-modal="true" aria-labelledby={id} ref={box} tabIndex={-1}>
         <div className="drawer-head">
           <h3 id={id}>{title}</h3>
           <button type="button" className="modal-x" onClick={onClose} aria-label="Close"><Icon name="close" size={18} /></button>

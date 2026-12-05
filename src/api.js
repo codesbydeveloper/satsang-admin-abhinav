@@ -254,6 +254,42 @@ export const adminApi = {
   replaceItemImage: (id, file, opts = {}) => upload(`/admin/dressup/items/${id}/image`, { method: 'PUT', file, ...opts }),
   // { deleted: true } or, when owned or in a saved look, { deleted: false, deactivated: true, ownedBy, savedShangars }.
   deleteItem: (id) => api(`/admin/dressup/items/${id}`, { method: 'DELETE' }),
+  // Question Bank (M3 chunk 3.1B; backend 3.1A). Full Admin + Content Editor; deleting is Full Admin only. Audited question.* / quiz_group.*.
+  // List: { questions: [adminView], page, pageSize, total }. Filters: mode, ageGroup, quizGroupId (id | 'none'), type / difficulty /
+  // status / useIn (comma lists), search, sort, page, pageSize ≤ 100. adminView: { id, mode, quizGroup: { id, name: { en, gu } } | null,
+  // type, status, text, explanation, difficulty, useIn, ageGroups, options: [{ id, text, isCorrect, correctPosition }], image, imageFileName,
+  // publishProblems: [{ field, message }], stats: { timesAnswered, timesCorrect, correctRate }, … }.
+  questions: (params) => api('/admin/questions', { params }),
+  question: (id) => api(`/admin/questions/${id}`),
+  // Always a draft. 400 QUESTION_INVALID { details: [{ field, message }] }, QUIZ_GROUP_NOT_FOUND / QUIZ_GROUP_MODE_MISMATCH. → { question }
+  createQuestion: (b) => api('/admin/questions', { method: 'POST', body: b }),
+  // Any fields; options replace the old ones. A published question must stay publishable (400 QUESTION_NOT_PUBLISHABLE).
+  updateQuestion: (id, b) => api(`/admin/questions/${id}`, { method: 'PATCH', body: b }),
+  duplicateQuestion: (id) => api(`/admin/questions/${id}/duplicate`, { method: 'POST' }),   // 201 { question } (a draft)
+  // action: 'publish' | 'unpublish' | 'archive'. 409 STATUS_CONFLICT when already there; publish 400 QUESTION_NOT_PUBLISHABLE.
+  questionStatus: (id, action) => api(`/admin/questions/${id}/${action}`, { method: 'POST' }),
+  // Full Admin. { deleted: true } for a draft; { deleted: false, archived: true } for a published / archived one.
+  deleteQuestion: (id) => api(`/admin/questions/${id}`, { method: 'DELETE' }),
+  // PNG / JPEG ≤ 5 MB, ≤ 4096 px a side. → { question }. 400 FILE_TYPE_NOT_ALLOWED / IMAGE_INVALID / IMAGE_TOO_LARGE, 413 FILE_TOO_LARGE.
+  uploadQuestionImage: (id, file, opts = {}) => upload(`/admin/questions/${id}/image`, { method: 'PUT', file, ...opts }),
+  deleteQuestionImage: (id) => api(`/admin/questions/${id}/image`, { method: 'DELETE' }),
+  // { threshold, useIn, modes: [{ mode, published, warning, ageGroups: [{ key, label, published, warning }],
+  //   quizGroups: [{ id, name, active, published, warning, ageGroups }], withoutGroup }] }
+  questionCounts: (useIn) => api('/admin/questions/counts', { params: { useIn } }),
+  // format 'xlsx' | 'csv' → { blob, filename }
+  questionTemplate: (format = 'xlsx') => download('/admin/questions/template', { format }, `Satsang-Spark-Question-Template.${format}`),
+  // The list's filters, every page, template columns (audited question.exported).
+  exportQuestionsCsv: (params) => download('/admin/questions/export.csv', params, `satsang-spark-questions-${new Date().toISOString().slice(0, 10)}.csv`),
+  // Nothing saved: { importId, fileName, expiresAt, summary: { rows, ready, errors, skipped, newQuizGroups }, rows: [{ row, status, … }] }
+  previewQuestionImport: (file, opts = {}) => upload('/admin/questions/import/preview', { file, ...opts }),
+  // 201 { imported, questionIds, createdQuizGroups, summary, rows }. 404 IMPORT_NOT_FOUND, 409 IMPORT_EXPIRED / IMPORT_ALREADY_CONFIRMED.
+  confirmQuestionImport: (importId) => api(`/admin/questions/import/${importId}/confirm`, { method: 'POST' }),
+  // Quiz groups: { quizGroups: [{ id, mode, name: { en, gu }, type, active, sortOrder, questions, published, … }] }
+  quizGroups: (mode) => api('/admin/quiz-groups', { params: { mode } }),
+  createQuizGroup: (b) => api('/admin/quiz-groups', { method: 'POST', body: b }),   // { mode, nameEn, nameGu?, type?, active? }; 409 QUIZ_GROUP_EXISTS
+  updateQuizGroup: (id, b) => api(`/admin/quiz-groups/${id}`, { method: 'PATCH', body: b }),   // { nameEn?, nameGu?, type?, active? }
+  reorderQuizGroups: (mode, ids) => api('/admin/quiz-groups/order', { method: 'PUT', body: { mode, ids } }),   // every id of the mode once
+  deleteQuizGroup: (id) => api(`/admin/quiz-groups/${id}`, { method: 'DELETE' }),   // Full Admin; 409 QUIZ_GROUP_IN_USE
   setAgeGroup: (profileId, ageGroup, reason) => api(`/admin/users/profiles/${profileId}/age-group`, { method: 'PATCH', body: { ageGroup, reason } }),
   words: () => api('/admin/blocked-words'),
   addWord: (word, kind) => api('/admin/blocked-words', { method: 'POST', body: { word, kind } }),
@@ -276,6 +312,13 @@ export const adminApi = {
   //   renameProfile: PATCH  /admin/users/profiles/:id/username { username, reason }
   renameProfile: (_profileId, _username, _reason) => notConnected(),
 };
+
+// A file from the API (raw response) → { blob, filename }; the server's Content-Disposition name wins.
+async function download(path, params, fallback) {
+  const res = await api(path, { params, raw: true });
+  const m = /filename="?([^";]+)"?/i.exec(res.headers?.get?.('content-disposition') || '');
+  return { blob: await res.blob(), filename: m ? m[1] : fallback };
+}
 
 const notConnected = () => Promise.reject(new ApiError(501, 'NOT_CONNECTED', 'This action is designed but not connected to the server yet. Nothing was changed.'));
 

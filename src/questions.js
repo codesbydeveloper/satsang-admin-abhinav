@@ -1,0 +1,201 @@
+// Helpers for the Question Bank pages (M3 chunk 3.1B; backend 3.1A /admin/questions, /admin/quiz-groups).
+// The backend is the authority on every rule; the checks here only help the admin before sending.
+
+export const MODES = [{ key: 'satsang', label: 'Satsang' }, { key: 'sanatan', label: 'Sanatan' }];
+export const TYPES = [
+  { key: 'multiple_choice', label: 'Multiple choice', min: 2, max: 6 },
+  { key: 'multi_select', label: 'Multi-select', min: 2, max: 6 },
+  { key: 'true_false', label: 'True / False', min: 2, max: 2 },
+  { key: 'arrange_order', label: 'Arrange in order', min: 2, max: 8 },
+];
+export const DIFFICULTIES = [{ key: 'easy', label: 'Easy' }, { key: 'medium', label: 'Medium' }, { key: 'hard', label: 'Hard' }];
+export const USE_IN = [{ key: 'both', label: 'Quizzes + games' }, { key: 'quizzes', label: 'Quizzes' }, { key: 'games', label: 'Games' }];
+export const STATUSES = [{ key: 'draft', label: 'Draft', tone: 'muted' }, { key: 'published', label: 'Published', tone: 'ok' }, { key: 'archived', label: 'Archived', tone: 'warn' }];
+export const GROUP_TYPES = [{ key: 'sabha_range', label: 'Sabha range' }, { key: 'topic', label: 'Topic' }];
+export const MIN_PUBLISHED = 20;   // the backend's warning threshold (counts send it as `threshold`)
+export const LIMITS = { text: 1000, option: 500, explanation: 2000, groupName: 100, imageMb: 5, sheetMb: 5 };
+
+const labelOf = (list) => (key) => list.find((x) => x.key === key)?.label ?? key ?? '—';
+export const modeLabel = labelOf(MODES);
+export const typeLabel = labelOf(TYPES);
+export const difficultyLabel = labelOf(DIFFICULTIES);
+export const useInLabel = labelOf(USE_IN);
+export const groupTypeLabel = labelOf(GROUP_TYPES);
+export const statusOf = (key) => STATUSES.find((s) => s.key === key) || { key, label: key, tone: 'muted' };
+export const typeLimits = (type) => TYPES.find((t) => t.key === type) || TYPES[0];
+
+// True / False always has these two options (English + Gujarati), in this order.
+export const TRUE_FALSE = [{ textEn: 'True', textGu: 'સાચું' }, { textEn: 'False', textGu: 'ખોટું' }];
+
+let seq = 0;
+const key = () => `o${++seq}`;
+const opt = (o = {}) => ({ key: key(), textEn: o.textEn || '', textGu: o.textGu || '', isCorrect: !!o.isCorrect });
+
+/** A new question's form. */
+export const emptyForm = (mode = 'satsang') => ({
+  mode, quizGroupId: '', ageGroups: [], difficulty: 'easy', type: 'multiple_choice', useIn: 'both',
+  textEn: '', textGu: '', explanationEn: '', explanationGu: '',
+  options: [opt({ isCorrect: true }), opt(), opt()],
+});
+
+/** A question from the backend → the form. Arrange items are listed in their correct order. */
+export function fromQuestion(q) {
+  let options = q.options.map((o) => opt({ textEn: o.text.en, textGu: o.text.gu, isCorrect: o.isCorrect }));
+  if (q.type === 'arrange_order') {
+    const pos = q.options.map((o, i) => o.correctPosition ?? i + 1);
+    options = options.map((o, i) => ({ ...o, isCorrect: false, pos: pos[i] })).sort((a, b) => a.pos - b.pos).map(({ pos: _p, ...o }) => o);
+  }
+  return {
+    mode: q.mode, quizGroupId: q.quizGroup ? String(q.quizGroup.id) : '', ageGroups: [...q.ageGroups], difficulty: q.difficulty,
+    type: q.type, useIn: q.useIn || 'both', textEn: q.text.en || '', textGu: q.text.gu || '',
+    explanationEn: q.explanation.en || '', explanationGu: q.explanation.gu || '', options,
+  };
+}
+
+const t = (s) => (s || '').trim() || null;
+
+/** The form → the POST / PATCH body. Arrange: the list order is the correct order (correctPosition 1..n). */
+export function toBody(f) {
+  return {
+    mode: f.mode, quizGroupId: f.quizGroupId ? Number(f.quizGroupId) : null, type: f.type, difficulty: f.difficulty, useIn: f.useIn,
+    ageGroups: [...f.ageGroups], textEn: t(f.textEn), textGu: t(f.textGu), explanationEn: t(f.explanationEn), explanationGu: t(f.explanationGu),
+    options: f.options.map((o, i) => (f.type === 'arrange_order'
+      ? { textEn: t(o.textEn), textGu: t(o.textGu), correctPosition: i + 1 }
+      : { textEn: t(o.textEn), textGu: t(o.textGu), isCorrect: !!o.isCorrect })),
+  };
+}
+
+/** Only the fields that changed (options are sent whole, and always when the type changes). */
+export function patchOf(before, after) {
+  const a = toBody(before); const b = toBody(after);
+  const out = {};
+  for (const k of Object.keys(b)) if (JSON.stringify(a[k]) !== JSON.stringify(b[k])) out[k] = b[k];
+  if (out.type && !out.options) out.options = b.options;
+  return out;
+}
+
+/** Switching the type keeps what fits: True / False gets its two fixed options, the others keep the texts. */
+export function changeType(f, type) {
+  if (type === f.type) return f;
+  const { max } = typeLimits(type);
+  let options;
+  if (type === 'true_false') {
+    const was = f.type === 'true_false' ? f.options : null;
+    options = TRUE_FALSE.map((x, i) => opt({ ...x, isCorrect: was ? was[i]?.isCorrect : i === 0 }));
+  } else {
+    const src = f.type === 'true_false' ? [opt(), opt()] : f.options;
+    options = src.slice(0, max).map((o) => ({ ...o, isCorrect: type === 'arrange_order' ? false : o.isCorrect }));
+    if (type === 'multiple_choice') {
+      const first = options.findIndex((o) => o.isCorrect);
+      options = options.map((o, i) => ({ ...o, isCorrect: i === (first < 0 ? 0 : first) }));
+    }
+  }
+  return { ...f, type, options };
+}
+
+export const addOption = (f) => (f.options.length >= typeLimits(f.type).max ? f : { ...f, options: [...f.options, opt()] });
+export function removeOption(f, i) {
+  if (f.options.length <= typeLimits(f.type).min) return f;
+  let options = f.options.filter((_o, j) => j !== i);
+  if (f.type === 'multiple_choice' && !options.some((o) => o.isCorrect)) options = options.map((o, j) => ({ ...o, isCorrect: j === 0 }));
+  return { ...f, options };
+}
+/** Marks option i correct: one only (multiple choice, true / false) or toggles it (multi-select). */
+export function markCorrect(f, i, on = true) {
+  if (f.type === 'multi_select') return { ...f, options: f.options.map((o, j) => (j === i ? { ...o, isCorrect: on } : o)) };
+  return { ...f, options: f.options.map((o, j) => ({ ...o, isCorrect: j === i })) };
+}
+/** Moves option `from` to position `to` (drag and drop, or the up / down buttons). */
+export function moveOption(f, from, to) {
+  if (to < 0 || to >= f.options.length || from === to) return f;
+  const options = [...f.options];
+  const [o] = options.splice(from, 1);
+  options.splice(to, 0, o);
+  return { ...f, options };
+}
+
+/**
+ * The same type rules the server checks on every save (drafts too). The server answers 400 QUESTION_INVALID anyway;
+ * this only lets the panel explain it before sending. [{ field, message }].
+ */
+export function structureProblems(f) {
+  const out = [];
+  const add = (field, message) => out.push({ field, message });
+  const lim = typeLimits(f.type);
+  if (!t(f.textEn) && !t(f.textGu)) add('text', 'Write the question (English or Gujarati)');
+  if (f.options.length < lim.min || f.options.length > lim.max) add('options', `${lim.label} needs ${lim.min} to ${lim.max} options`);
+  f.options.forEach((o, i) => { if (!t(o.textEn) && !t(o.textGu)) add(`options.${i}`, `Option ${i + 1} has no text`); });
+  const correct = f.options.filter((o) => o.isCorrect).length;
+  if ((f.type === 'multiple_choice' || f.type === 'true_false') && correct !== 1) add('options', 'Mark exactly 1 correct option');
+  if (f.type === 'multi_select' && correct < 1) add('options', 'Mark at least 1 correct option');
+  return out;
+}
+
+/** Fisher–Yates with an injectable random (tests). Never returns the given (correct) order, like the app. */
+export function shuffleItems(items, random = Math.random) {
+  if (items.length < 2) return [...items];
+  const same = (x) => x.every((it, i) => it === items[i]);
+  for (let tries = 0; tries < 20; tries++) {
+    const x = [...items];
+    for (let i = x.length - 1; i > 0; i--) { const j = Math.floor(random() * (i + 1)); [x[i], x[j]] = [x[j], x[i]]; }
+    if (!same(x)) return x;
+  }
+  return [...items.slice(1), items[0]];   // a rotation is never the given order
+}
+
+/** Correct answers as a % (backend correctRate 0..1), or null before anyone answered. */
+export const correctPercent = (stats) => (stats && stats.correctRate != null ? Math.round(stats.correctRate * 100) : null);
+
+/** List / export filters → query params (empty values are left out by api()). */
+export const filterParams = (f) => ({
+  mode: f.mode, ageGroup: f.ageGroup, quizGroupId: f.quizGroupId, type: f.type, difficulty: f.difficulty,
+  status: f.status, useIn: f.useIn, search: (f.search || '').trim(),
+});
+export const EMPTY_FILTERS = { mode: '', ageGroup: '', quizGroupId: '', type: '', difficulty: '', status: '', useIn: '', search: '' };
+
+const ext = (name = '') => (/\.([^.]+)$/.exec(name)?.[1] || '').toLowerCase();
+
+/** A picture for a question: PNG / JPEG, ≤ 5 MB (the server also checks the bytes and ≤ 4096 px). null = fine. */
+export function imageError(file) {
+  if (!file) return 'Choose a picture.';
+  if (!['png', 'jpg', 'jpeg'].includes(ext(file.name))) return 'Only PNG or JPEG pictures can be uploaded.';
+  if (!file.size) return 'This file is empty.';
+  if (file.size > LIMITS.imageMb * 1024 * 1024) return `The picture can be at most ${LIMITS.imageMb} MB.`;
+  return null;
+}
+
+/** The question sheet for an import: .xlsx or .csv, ≤ 5 MB. null = fine. */
+export function sheetError(file) {
+  if (!file) return 'Choose the question sheet.';
+  if (!['xlsx', 'csv'].includes(ext(file.name))) return 'Upload the question sheet as .xlsx or .csv.';
+  if (!file.size) return 'This file is empty.';
+  if (file.size > LIMITS.sheetMb * 1024 * 1024) return `The sheet can be at most ${LIMITS.sheetMb} MB.`;
+  return null;
+}
+
+/** A clear sentence for an upload error from the server (picture or sheet). */
+export function uploadErrorMessage(e) {
+  switch (e?.code) {
+    case 'FILE_TOO_LARGE': return `The file is larger than ${LIMITS.imageMb} MB. Choose a smaller file.`;
+    case 'FILE_TYPE_NOT_ALLOWED': return e.message || 'This type of file cannot be uploaded.';
+    case 'IMAGE_INVALID': return 'This file is not a valid PNG or JPEG picture.';
+    default: return e?.message || String(e);
+  }
+}
+
+/** Why an import row was skipped, in words. */
+export function skipReason(r) {
+  if (r.reason === 'example') return 'Example row';
+  if (r.reason === 'already_in_bank') return `Already in the bank${r.questionId ? ` (#${r.questionId})` : ''}`;
+  if (r.reason === 'not_ready') return `Status is “${r.sheetStatus || 'empty'}”, not “Reviewed - ready to import”`;
+  return 'Skipped';
+}
+
+/** Saves a Blob as a file in the browser. */
+export function saveBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
