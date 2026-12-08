@@ -171,7 +171,7 @@ function Select({ label, value, onChange, options }) {
   );
 }
 
-function AgeChips({ keys }) {
+export function AgeChips({ keys }) {
   if (!keys.length) return <span className="pill err">None</span>;
   if (keys.length === AGE_GROUPS.length) return <span className="pill info">All ages</span>;
   const shown = keys.slice(0, 3);

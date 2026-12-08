@@ -129,19 +129,7 @@ export default function QuestionEditor({ question: start, groups, mode = 'satsan
               </select>
             </label>
           </div>
-          <fieldset className="age-picks">
-            <legend>Age groups <span className="hint">({form.ageGroups.length} chosen)</span>
-              <button type="button" className="link" onClick={() => setForm({ ...form, ageGroups: AGE_GROUPS.map((g) => g.key) })}>All</button>
-              <button type="button" className="link" onClick={() => setForm({ ...form, ageGroups: [] })}>None</button>
-            </legend>
-            {AGE_GROUPS.map((g) => (
-              <label key={g.key} className="inline check">
-                <input type="checkbox" checked={form.ageGroups.includes(g.key)} onChange={(e) => setForm({ ...form,
-                  ageGroups: e.target.checked ? AGE_GROUPS.map((x) => x.key).filter((k) => k === g.key || form.ageGroups.includes(k)) : form.ageGroups.filter((k) => k !== g.key) })} />
-                {g.label}
-              </label>
-            ))}
-          </fieldset>
+          <AgePicker value={form.ageGroups} onChange={(ageGroups) => setForm({ ...form, ageGroups })} />
 
           <h4 className="form-section">Question</h4>
           <label>English<textarea rows={2} value={form.textEn} onChange={set('textEn')} maxLength={LIMITS.text} /></label>
@@ -172,6 +160,25 @@ export default function QuestionEditor({ question: start, groups, mode = 'satsan
       {confirmDelete && <DeleteQuestion question={question} onClose={() => setConfirmDelete(false)}
         onDone={(msg) => { setConfirmDelete(false); onChanged?.(msg); onClose(); }} />}
     </Drawer>
+  );
+}
+
+// Age-group ticks with All / None (also used by the puzzle editor). Keeps the list in age order.
+export function AgePicker({ value, onChange }) {
+  return (
+    <fieldset className="age-picks">
+      <legend>Age groups <span className="hint">({value.length} chosen)</span>
+        <button type="button" className="link" onClick={() => onChange(AGE_GROUPS.map((g) => g.key))}>All</button>
+        <button type="button" className="link" onClick={() => onChange([])}>None</button>
+      </legend>
+      {AGE_GROUPS.map((g) => (
+        <label key={g.key} className="inline check">
+          <input type="checkbox" checked={value.includes(g.key)} onChange={(e) => onChange(e.target.checked
+            ? AGE_GROUPS.map((x) => x.key).filter((k) => k === g.key || value.includes(k)) : value.filter((k) => k !== g.key))} />
+          {g.label}
+        </label>
+      ))}
+    </fieldset>
   );
 }
 

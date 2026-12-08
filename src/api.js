@@ -191,8 +191,9 @@ export const adminApi = {
   adjustSparks: (profileId, { amount, reason, transactionId }) => api(`/admin/profiles/${profileId}/sparks/adjust`, { method: 'POST', body: { amount, reason, transactionId } }),
   // Reward per activity and age group: { activities, ageGroups: [{ key, label }], rewards: [{ activity, ageGroup, sparks, defaultSparks, isDefault, … }], note }.
   sparksConfig: () => api('/admin/sparks/config'),
-  // Partial update (only the rows sent); audited sparks.config_changed. Returns { changed: [{ activity, ageGroup, from, to }], …config }.
-  saveSparksConfig: (rewards) => api('/admin/sparks/config', { method: 'PUT', body: { rewards } }),
+  // Partial update: { rewards?: [{ activity, ageGroup, sparks }] (never empty), puzzleRules?: { minSecondsPerWord?, rewardsPerPuzzlePerDay?, featuredBonus? } }.
+  // Audited sparks.config_changed. Returns { changed: [{ activity, ageGroup, from, to }], puzzleRulesChanged: [{ rule, from, to }], …config }.
+  saveSparksConfig: (b) => api('/admin/sparks/config', { method: 'PUT', body: b }),
   // Home tab (M2 chunk 2.3C; backend 2.3A). News: Full Admin + Content Editor; everything else Full Admin only.
   // News list: { page, pageSize, total, items: [{ id, title: { en, gu }, body: { en, gu }, imageUrl, publishAt, pinned, active, … }] }.
   news: (params) => api('/admin/news', { params }),   // q, status all|published|scheduled|inactive, page, pageSize
@@ -290,6 +291,19 @@ export const adminApi = {
   updateQuizGroup: (id, b) => api(`/admin/quiz-groups/${id}`, { method: 'PATCH', body: b }),   // { nameEn?, nameGu?, type?, active? }
   reorderQuizGroups: (mode, ids) => api('/admin/quiz-groups/order', { method: 'PUT', body: { mode, ids } }),   // every id of the mode once
   deleteQuizGroup: (id) => api(`/admin/quiz-groups/${id}`, { method: 'DELETE' }),   // Full Admin; 409 QUIZ_GROUP_IN_USE
+  // Puzzles (M3 Puzzles part 1). Full Admin + Content Editor; deleting is Full Admin only. Audited puzzle.*.
+  // List: { puzzles: [{ id, type, title: { en, gu }, status draft|published, ageGroups, sortOrder, content: { wordsEn, wordsGu: [{ word, hint }] },
+  //   sample, publishProblems, … }], page, pageSize, total }. Filters: type, status, ageGroup, search, page, pageSize ≤ 100.
+  puzzles: (params) => api('/admin/puzzles', { params }),
+  createPuzzle: (b) => api('/admin/puzzles', { method: 'POST', body: b }),   // always a draft → { puzzle }
+  updatePuzzle: (id, b) => api(`/admin/puzzles/${id}`, { method: 'PATCH', body: b }),   // content is replaced as a whole → { puzzle }
+  // action: 'publish' | 'unpublish'. 409 STATUS_CONFLICT when already there; publish 400 PUZZLE_NOT_PUBLISHABLE. → { puzzle }
+  puzzleStatus: (id, action) => api(`/admin/puzzles/${id}/${action}`, { method: 'POST' }),
+  deletePuzzle: (id) => api(`/admin/puzzles/${id}`, { method: 'DELETE' }),   // Full Admin; 409 PUZZLE_PUBLISHED
+  // New York days, today and later: { today, featured: [{ date, puzzle: { id, type, title, status } }] }
+  featuredPuzzles: () => api('/admin/puzzles/featured'),
+  setFeaturedPuzzle: (date, puzzleId) => api(`/admin/puzzles/featured/${date}`, { method: 'PUT', body: { puzzleId } }),   // 400 DATE_IN_PAST, 409 PUZZLE_NOT_PUBLISHED
+  clearFeaturedPuzzle: (date) => api(`/admin/puzzles/featured/${date}`, { method: 'DELETE' }),
   setAgeGroup: (profileId, ageGroup, reason) => api(`/admin/users/profiles/${profileId}/age-group`, { method: 'PATCH', body: { ageGroup, reason } }),
   words: () => api('/admin/blocked-words'),
   addWord: (word, kind) => api('/admin/blocked-words', { method: 'POST', body: { word, kind } }),

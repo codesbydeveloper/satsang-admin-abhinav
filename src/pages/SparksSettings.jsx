@@ -3,21 +3,28 @@ import { adminApi } from '../api';
 import { ageGroupLabel } from '../ageGroups';
 import { Err, fmt, Modal, PageHead, useAction, useToast } from '../components/ui';
 import { Icon } from '../components/icons';
+import { PUZZLE_RULES } from '../puzzles';
 import { MAX_REWARD, REWARD_ACTIVITIES } from '../sparks';
 
 // Sparks settings (Full Admin): the reward per activity and age group that Quizzes, Games, Puzzles and Learn give
 // from Milestone 3 (backend GET/PUT /admin/sparks/config, audited sparks.config_changed). Only changed cells are sent.
+// Plus the puzzle rules (puzzleRules), when the backend sends them.
 const cellKey = (activity, ageGroup) => `${activity}|${ageGroup}`;
 
 export default function SparksSettings() {
   const [config, setConfig] = useState(null);   // the server's answer
   const [form, setForm] = useState({});         // cellKey → input text
+  const [rules, setRules] = useState({});       // puzzle rule key → input text
   const [confirming, setConfirming] = useState(false);
   const load = useAction();
   const save = useAction();
   const toast = useToast();
 
-  const fill = (c) => { setConfig(c); setForm(Object.fromEntries(c.rewards.map((r) => [cellKey(r.activity, r.ageGroup), String(r.sparks)]))); };
+  const fill = (c) => {
+    setConfig(c);
+    setForm(Object.fromEntries(c.rewards.map((r) => [cellKey(r.activity, r.ageGroup), String(r.sparks)])));
+    setRules(Object.fromEntries(PUZZLE_RULES.filter((r) => c.puzzleRules?.[r.key] != null).map((r) => [r.key, String(c.puzzleRules[r.key])])));
+  };
   useEffect(() => { load.run(async () => fill(await adminApi.sparksConfig())); /* eslint-disable-next-line */ }, []);
 
   const saved = Object.fromEntries((config?.rewards || []).map((r) => [cellKey(r.activity, r.ageGroup), r]));
@@ -29,11 +36,21 @@ export default function SparksSettings() {
   const invalid = keys.filter((k) => !validCell(k));
   const changes = keys.filter((k) => validCell(k) && saved[k] && parse(form[k]) !== saved[k].sparks)
     .map((k) => { const [activity, ageGroup] = k.split('|'); return { activity, ageGroup, from: saved[k].sparks, to: parse(form[k]) }; });
+  const shownRules = PUZZLE_RULES.filter((r) => r.key in rules);
+  const validRule = (r) => { const n = parse(rules[r.key]); return n >= r.min && n <= r.max; };
+  const badRules = shownRules.filter((r) => !validRule(r));
+  const ruleChanges = shownRules.filter((r) => validRule(r) && parse(rules[r.key]) !== config.puzzleRules[r.key])
+    .map((r) => ({ ...r, from: config.puzzleRules[r.key], to: parse(rules[r.key]) }));
+  const total = changes.length + ruleChanges.length;
+  const blocked = invalid.length > 0 || badRules.length > 0;
 
   const submit = () => save.run(async () => {
-    const r = await adminApi.saveSparksConfig(changes.map(({ activity, ageGroup, to }) => ({ activity, ageGroup, sparks: to })));
+    const r = await adminApi.saveSparksConfig({
+      ...(changes.length ? { rewards: changes.map(({ activity, ageGroup, to }) => ({ activity, ageGroup, sparks: to })) } : {}),
+      ...(ruleChanges.length ? { puzzleRules: Object.fromEntries(ruleChanges.map((c) => [c.key, c.to])) } : {}),
+    });
     setConfirming(false); fill(r);
-    const n = r.changed?.length ?? changes.length;
+    const n = (r.changed?.length ?? changes.length) + (r.puzzleRulesChanged?.length ?? ruleChanges.length);
     toast.show(n ? `Sparks settings saved · ${n} change${n === 1 ? '' : 's'}` : 'No changes to save');
   });
   const label = (g) => groups.find((x) => x.key === g)?.label || ageGroupLabel(g) || g;
@@ -47,7 +64,7 @@ export default function SparksSettings() {
         {load.error && <div style={{ padding: '12px 20px 0' }}><Err error={load.error} /></div>}
         {!config && !load.error && <p className="muted" style={{ padding: 20 }}>Loading…</p>}
         {config && (
-          <form onSubmit={(e) => { e.preventDefault(); if (changes.length && !invalid.length) setConfirming(true); }}>
+          <form onSubmit={(e) => { e.preventDefault(); if (total && !blocked) setConfirming(true); }}>
             <div className="table-scroll">
               <table className="sparks-config">
                 <thead><tr><th>Age group</th>{activities.map((a) => <th key={a} className="num">{actLabel(a)}</th>)}</tr></thead>
@@ -73,11 +90,29 @@ export default function SparksSettings() {
                 </tbody>
               </table>
             </div>
+            {shownRules.length > 0 && (
+              <section className="puzzle-rules" aria-label="Puzzle rules">
+                <h3>Puzzle rules</h3>
+                {shownRules.map((r) => {
+                  const bad = !validRule(r);
+                  return (
+                    <div key={r.key}>
+                      <label>{r.label}
+                        <input type="number" inputMode="numeric" min={r.min} max={r.max} step={1} value={rules[r.key]} aria-invalid={bad || undefined}
+                          className={ruleChanges.some((c) => c.key === r.key) ? 'cell-changed' : undefined} onChange={(e) => setRules({ ...rules, [r.key]: e.target.value })} />
+                      </label>
+                      {bad ? <span className="field-error">Use a whole number from {r.min} to {r.max.toLocaleString()}.</span> : <p className="hint">{r.hint}</p>}
+                    </div>
+                  );
+                })}
+              </section>
+            )}
             <div className="row" style={{ padding: '14px 20px' }}>
-              <button disabled={!changes.length || invalid.length > 0 || save.busy}><Icon name="check" size={16} />Save</button>
-              {changes.length > 0 && <button type="button" className="btn-secondary" onClick={() => fill(config)} disabled={save.busy}>Undo changes</button>}
+              <button disabled={!total || blocked || save.busy}><Icon name="check" size={16} />Save</button>
+              {(total > 0 || blocked) && <button type="button" className="btn-secondary" onClick={() => fill(config)} disabled={save.busy}>Undo changes</button>}
               <span className="muted">{invalid.length ? `Each value must be a whole number from 0 to ${MAX_REWARD.toLocaleString()}.`
-                : changes.length ? `${changes.length} unsaved change${changes.length === 1 ? '' : 's'}` : 'Every change is recorded in the audit log.'}</span>
+                : badRules.length ? 'Check the puzzle rules.'
+                : total ? `${total} unsaved change${total === 1 ? '' : 's'}` : 'Every change is recorded in the audit log.'}</span>
             </div>
           </form>
         )}
@@ -85,9 +120,10 @@ export default function SparksSettings() {
 
       {confirming && (
         <Modal title="Save Sparks settings?" onClose={() => { if (!save.busy) setConfirming(false); }}>
-          <p>{changes.length} reward{changes.length === 1 ? '' : 's'} will change:</p>
+          <p>{total} value{total === 1 ? '' : 's'} will change:</p>
           <ul className="change-list">
             {changes.map((c) => <li key={cellKey(c.activity, c.ageGroup)}>{actLabel(c.activity)} · {label(c.ageGroup)}: <b>{c.from}</b> → <b>{c.to}</b></li>)}
+            {ruleChanges.map((c) => <li key={c.key}>{c.label}: <b>{c.from}</b> → <b>{c.to}</b></li>)}
           </ul>
           <p className="muted">Applies to activities finished from now on. Sparks already given are not changed. Recorded in the audit log.</p>
           <Err error={save.error} />
