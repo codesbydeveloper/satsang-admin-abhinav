@@ -65,7 +65,7 @@ export default function Layout() {
           <div className="nav-label">You</div>
           {item('/account', 'user', 'My account')}
         </nav>
-        <div className="side-foot">Version 1 · Milestone 2</div>
+        <div className="side-foot">Version 1 · Milestone 3</div>
       </aside>
       <div className="scrim" onClick={() => setOpen(false)} />
 

@@ -5,8 +5,9 @@ import { AGE_GROUPS } from '../ageGroups';
 import { Drawer, Err, Modal, useAction } from './ui';
 import { Icon } from './icons';
 import {
-  addOption, changeType, DIFFICULTIES, emptyForm, fromQuestion, imageError, LIMITS, markCorrect, MODES, moveOption, patchOf,
-  removeOption, shuffleItems, statusOf, structureProblems, toBody, typeLabel, typeLimits, TYPES, uploadErrorMessage, USE_IN,
+  addOption, changeType, DIFFICULTIES, emptyForm, fromQuestion, imageError, LIMITS, markCorrect, modeGroupWarning, modeLabel, MODES,
+  moveOption, patchOf, removeOption, shuffleItems, statusOf, structureProblems, toBody, toggleGroup, toggleMode, typeLabel, typeLimits,
+  TYPES, uploadErrorMessage, USE_IN,
 } from '../questions';
 
 // Create / edit one question in a side panel (M3 chunk 3.1B). Save draft, Publish, Duplicate, picture, bilingual preview and
@@ -26,7 +27,10 @@ export default function QuestionEditor({ question: start, groups, mode = 'satsan
   const dirty = !question || Object.keys(patch).length > 0;
   const problems = structureProblems(form);
   const status = statusOf(question?.status || 'draft');
-  const modeGroups = groups.filter((g) => g.mode === form.mode);
+  // Only the groups of the ticked modes, Satsang first (MODES order), then the page's own order.
+  const modeGroups = MODES.flatMap((m) => (form.modes.includes(m.key) ? groups.filter((g) => g.mode === m.key) : []));
+  const bothModes = form.modes.length > 1;
+  const groupWarning = modeGroupWarning(form, groups);
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
   const setOpt = (i, k) => (e) => setForm({ ...form, options: form.options.map((o, j) => (j === i ? { ...o, [k]: e.target.value } : o)) });
 
@@ -102,17 +106,31 @@ export default function QuestionEditor({ question: start, groups, mode = 'satsan
         <div className="q-form">
           <h4 className="form-section">Where it is used</h4>
           <div className="form-grid">
-            <label>Mode
-              <select value={form.mode} onChange={(e) => setForm({ ...form, mode: e.target.value, quizGroupId: '' })}>
-                {MODES.map((m) => <option key={m.key} value={m.key}>{m.label}</option>)}
-              </select>
-            </label>
-            <label>Quiz group
-              <select value={form.quizGroupId} onChange={set('quizGroupId')}>
-                <option value="">No group</option>
-                {modeGroups.map((g) => <option key={g.id} value={String(g.id)}>{g.name.en}{g.active ? '' : ' (inactive)'}</option>)}
-              </select>
-            </label>
+            <fieldset className="full mode-picks">
+              <legend>Modes <span className="hint">(at least one; a question can be in both)</span></legend>
+              {MODES.map((m) => {
+                const on = form.modes.includes(m.key);
+                const last = on && form.modes.length === 1;
+                return (
+                  <label key={m.key} className="inline check" title={last ? 'At least one mode is needed' : undefined}>
+                    <input type="checkbox" checked={on} disabled={last}
+                      onChange={(e) => setForm(toggleMode(form, m.key, e.target.checked, groups))} />{m.label}
+                  </label>
+                );
+              })}
+            </fieldset>
+            <fieldset className="full group-picks">
+              <legend>Quiz groups <span className="hint">({form.quizGroupIds.length} chosen{bothModes ? ', from both modes' : ''})</span></legend>
+              {modeGroups.length === 0 && <p className="hint">No quiz groups in {form.modes.map(modeLabel).join(' or ')} yet.</p>}
+              {modeGroups.map((g) => (
+                <label key={g.id} className="inline check">
+                  <input type="checkbox" checked={form.quizGroupIds.includes(Number(g.id))}
+                    onChange={(e) => setForm(toggleGroup(form, g.id, e.target.checked))} />
+                  {bothModes ? `${modeLabel(g.mode)} · ` : ''}{g.name.en}{g.active ? '' : ' (inactive)'}
+                </label>
+              ))}
+            </fieldset>
+            {groupWarning && <p className="notice warn full" role="status">{groupWarning}</p>}
             <label>Type
               <select value={form.type} onChange={(e) => setForm(changeType(form, e.target.value))}>
                 {TYPES.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}

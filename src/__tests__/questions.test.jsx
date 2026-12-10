@@ -5,8 +5,8 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import App from '../App';
 import { AuthProvider } from '../auth';
 import {
-  addOption, changeType, emptyForm, filterParams, fromQuestion, imageError, markCorrect, moveOption, patchOf, removeOption,
-  sheetError, shuffleItems, skipReason, structureProblems, toBody,
+  addOption, changeType, emptyForm, filterParams, fromQuestion, groupsOf, imageError, markCorrect, modeGroupWarning, modesOf,
+  moveOption, patchOf, removeOption, sheetError, shuffleItems, skipReason, structureProblems, toBody, toggleGroup, toggleMode,
 } from '../questions';
 
 // M3 chunk 3.1B: Question Bank in the Admin Panel (backend 3.1A /admin/questions, /admin/quiz-groups).
@@ -19,7 +19,12 @@ const GROUPS = [
   { id: 6, mode: 'sanatan', name: { en: 'Bhagavad Gita', gu: 'ભગવદ્ ગીતા' }, type: 'topic', active: true, sortOrder: 1, questions: 1, published: 1 },
 ];
 const opt = (id, en, gu, extra = {}) => ({ id, text: { en, gu }, isCorrect: false, correctPosition: null, ...extra });
-const question = (o = {}) => ({
+// The backend view carries both forms: modes / quizGroups (every value) and the older mode / quizGroup (the first one).
+const question = (o = {}) => {
+  const q = base(o);
+  return { modes: [q.mode], quizGroups: q.quizGroup ? [q.quizGroup] : [], ...q };
+};
+const base = (o) => ({
   id: 11, mode: 'satsang', quizGroup: { id: 1, mode: 'satsang', name: GROUPS[0].name, type: 'sabha_range' }, type: 'multiple_choice', status: 'draft',
   text: { en: 'Who founded the Sampraday?', gu: 'સંપ્રદાયની સ્થાપના કોણે કરી?' }, explanation: { en: null, gu: null }, difficulty: 'easy', useIn: 'both',
   ageGroups: ['Bals/Balikas A', 'Bals/Balikas B'],
@@ -87,7 +92,8 @@ beforeEach(() => {
     }
     if (path === '/admin/questions' && m === 'GET') return json(200, { questions: state.questions, page: 1, pageSize: 25, total: state.questions.length });
     if (path === '/admin/questions' && m === 'POST') {
-      const q = question({ id: 50, mode: body.mode, type: body.type, text: { en: body.textEn, gu: body.textGu }, ageGroups: body.ageGroups,
+      const qgs = body.quizGroupIds.map((id) => state.groups.find((g) => g.id === id));
+      const q = question({ id: 50, modes: body.modes, mode: body.modes[0], quizGroups: qgs, quizGroup: qgs[0] || null, type: body.type, text: { en: body.textEn, gu: body.textGu }, ageGroups: body.ageGroups,
         options: body.options.map((o, i) => opt(100 + i, o.textEn, o.textGu, { isCorrect: !!o.isCorrect, correctPosition: o.correctPosition ?? null })),
         publishProblems: body.textGu ? [] : [{ field: 'textGu', message: 'Add the Gujarati question' }], stats: { timesAnswered: 0, timesCorrect: 0, correctRate: null } });
       state.questions.push(q); return json(201, { question: q });
@@ -182,6 +188,46 @@ describe('helpers', () => {
     expect(structureProblems({ ...ok, type: 'multi_select', options: ok.options.map((o) => ({ ...o, isCorrect: false })) })[0].message).toBe('Mark at least 1 correct option');
   });
 
+  test('modes and quiz groups: read both backend forms, save { modes, quizGroupIds }', () => {
+    const both = question({ modes: ['sanatan', 'satsang'], quizGroups: [GROUPS[2], GROUPS[0]] });
+    expect(modesOf(both)).toEqual(['satsang', 'sanatan']);
+    expect(groupsOf(both).map((g) => g.id)).toEqual([6, 1]);
+    // an older view with only mode / quizGroup
+    expect(modesOf({ mode: 'sanatan' })).toEqual(['sanatan']);
+    expect(groupsOf({ quizGroup: GROUPS[1] }).map((g) => g.id)).toEqual([2]);
+    expect(groupsOf({ quizGroup: null })).toEqual([]);
+    const f = fromQuestion(both);
+    expect(toBody(f)).toMatchObject({ modes: ['satsang', 'sanatan'], quizGroupIds: [1, 6] });
+    expect(toBody(f)).not.toHaveProperty('mode');
+    expect(toBody(f)).not.toHaveProperty('quizGroupId');
+    expect(toBody(emptyForm('sanatan'))).toMatchObject({ modes: ['sanatan'], quizGroupIds: [] });
+    // the order of ticking does not make a change
+    expect(patchOf(f, { ...f, quizGroupIds: [6, 1] })).toEqual({});
+    expect(patchOf(f, toggleGroup(f, 2, true))).toEqual({ quizGroupIds: [1, 2, 6] });
+  });
+
+  test('toggleMode keeps at least one mode and drops the groups of an unticked mode', () => {
+    let f = { ...emptyForm('satsang'), quizGroupIds: [1] };
+    expect(toggleMode(f, 'satsang', false, GROUPS)).toBe(f);   // the last mode stays
+    f = toggleMode(f, 'sanatan', true, GROUPS);
+    expect(f.modes).toEqual(['satsang', 'sanatan']);
+    f = toggleGroup(f, 6, true);
+    expect(f.quizGroupIds).toEqual([1, 6]);
+    f = toggleMode(f, 'satsang', false, GROUPS);
+    expect(f).toMatchObject({ modes: ['sanatan'], quizGroupIds: [6] });
+    expect(toggleGroup(toggleGroup(f, 6, true), 6, false).quizGroupIds).toEqual([]);
+    expect(structureProblems({ ...f, modes: [] }).map((p) => p.message)).toContain('Tick at least one mode');
+  });
+
+  test('warning when both modes are ticked but the groups are of one mode only', () => {
+    const f = { ...emptyForm(), modes: ['satsang', 'sanatan'], quizGroupIds: [1, 2] };
+    expect(modeGroupWarning(f, GROUPS)).toMatch(/every quiz group chosen is Satsang\. In Sanatan this question is in no quiz group/);
+    expect(modeGroupWarning({ ...f, quizGroupIds: [1, 6] }, GROUPS)).toBeNull();
+    expect(modeGroupWarning({ ...f, quizGroupIds: [] }, GROUPS)).toBeNull();
+    expect(modeGroupWarning({ ...f, modes: ['satsang'] }, GROUPS)).toBeNull();
+    expect(modeGroupWarning({ ...f, quizGroupIds: [6] }, GROUPS)).toMatch(/is Sanatan\. In Satsang/);
+  });
+
   test('arrange preview shuffle never shows the correct order', () => {
     const items = ['a', 'b', 'c'];
     expect(shuffleItems(items, () => 0.99)).not.toEqual(items);   // this random alone gives the same order
@@ -266,7 +312,7 @@ describe('Questions page', () => {
     expect(within(d).getByText('Write the question (English or Gujarati)')).toBeInTheDocument();
     expect(calls(/\/admin\/questions$/, 'POST')).toHaveLength(0);
 
-    await user.selectOptions(within(d).getByLabelText('Quiz group'), '1');
+    await user.click(within(d).getByRole('checkbox', { name: 'Sabha 1-10' }));
     await user.click(within(d).getByLabelText('Vadil'));
     await user.type(within(d).getAllByLabelText('English')[0], 'Who wrote the Vachanamrut?');
     await user.type(within(d).getByLabelText('Option 1 English'), 'Bhagwan Swaminarayan');
@@ -276,13 +322,81 @@ describe('Questions page', () => {
     await user.click(within(d).getByRole('button', { name: 'Save draft' }));
     await waitFor(() => expect(calls(/\/admin\/questions$/, 'POST')).toHaveLength(1));
     expect(bodyOf(/\/admin\/questions$/, 'POST')).toEqual({
-      mode: 'satsang', quizGroupId: 1, type: 'multiple_choice', difficulty: 'easy', useIn: 'both', ageGroups: ['Vadil'],
+      modes: ['satsang'], quizGroupIds: [1], type: 'multiple_choice', difficulty: 'easy', useIn: 'both', ageGroups: ['Vadil'],
       textEn: 'Who wrote the Vachanamrut?', textGu: null, explanationEn: null, explanationGu: null,
       options: [{ textEn: 'Bhagwan Swaminarayan', textGu: null, isCorrect: false }, { textEn: 'Someone else', textGu: null, isCorrect: true }, { textEn: 'Nobody', textGu: null, isCorrect: false }],
     });
     const d2 = await screen.findByRole('dialog', { name: 'Question #50' });
     expect(within(d2).getByRole('list', { name: 'What still blocks publishing' })).toHaveTextContent('Add the Gujarati question');
     expect(within(d2).getByText('Draft #50 saved')).toBeInTheDocument();
+  });
+
+  test('editor: mode checkboxes, groups of the ticked modes only, warning (not a block) for one-mode groups', async () => {
+    const user = userEvent.setup();
+    mount();
+    await table();
+    await user.click(screen.getByRole('button', { name: /New question/ }));
+    const d = await screen.findByRole('dialog', { name: 'New question' });
+    const modes = within(d).getByRole('group', { name: /Modes/ });
+    const groupsBox = within(d).getByRole('group', { name: /Quiz groups/ });
+    // Satsang only: the last ticked mode cannot be unticked; Sanatan groups are not offered
+    expect(within(modes).getByRole('checkbox', { name: 'Satsang' })).toBeChecked();
+    expect(within(modes).getByRole('checkbox', { name: 'Satsang' })).toBeDisabled();
+    expect(within(groupsBox).getAllByRole('checkbox').map((c) => c.closest('label').textContent)).toEqual(['Sabha 1-10', 'Sabha 11-20']);
+
+    await user.click(within(modes).getByRole('checkbox', { name: 'Sanatan' }));
+    expect(within(modes).getByRole('checkbox', { name: 'Satsang' })).toBeEnabled();
+    expect(within(groupsBox).getAllByRole('checkbox').map((c) => c.closest('label').textContent))
+      .toEqual(['Satsang · Sabha 1-10', 'Satsang · Sabha 11-20', 'Sanatan · Bhagavad Gita']);
+    await user.click(within(groupsBox).getByRole('checkbox', { name: /Sabha 1-10/ }));
+    expect(within(d).getByText(/every quiz group chosen is Satsang/)).toBeInTheDocument();
+
+    // the warning does not block saving
+    await user.type(within(d).getAllByLabelText('English')[0], 'Who is Shri Krishna?');
+    await user.type(within(d).getByLabelText('Option 1 English'), 'A');
+    await user.type(within(d).getByLabelText('Option 2 English'), 'B');
+    await user.type(within(d).getByLabelText('Option 3 English'), 'C');
+    await user.click(within(d).getByRole('button', { name: 'Save draft' }));
+    await waitFor(() => expect(calls(/\/admin\/questions$/, 'POST')).toHaveLength(1));
+    expect(bodyOf(/\/admin\/questions$/, 'POST')).toMatchObject({ modes: ['satsang', 'sanatan'], quizGroupIds: [1] });
+
+    // adding a Sanatan group clears the warning; unticking Satsang drops its group
+    const d2 = await screen.findByRole('dialog', { name: 'Question #50' });
+    const g2 = within(d2).getByRole('group', { name: /Quiz groups/ });
+    await user.click(within(g2).getByRole('checkbox', { name: /Bhagavad Gita/ }));
+    expect(within(d2).queryByText(/every quiz group chosen/)).not.toBeInTheDocument();
+    await user.click(within(within(d2).getByRole('group', { name: /Modes/ })).getByRole('checkbox', { name: 'Satsang' }));
+    expect(within(g2).getAllByRole('checkbox').map((c) => [c.closest('label').textContent, c.checked])).toEqual([['Bhagavad Gita', true]]);
+  });
+
+  test('list shows every mode badge and every group name; an edited both-mode question loads its groups', async () => {
+    const user = userEvent.setup();
+    state.questions.push(question({ id: 14, text: { en: 'In both modes', gu: null }, modes: ['satsang', 'sanatan'],
+      quizGroups: [GROUPS[0], GROUPS[2]] }));
+    mount();
+    const t = await table();
+    const row = (await within(t).findByText('In both modes')).closest('tr');
+    expect(within(row).getByText('Satsang')).toHaveClass('pill');
+    expect(within(row).getByText('Sanatan')).toHaveClass('pill');
+    expect(within(row).getByText('Sabha 1-10')).toBeInTheDocument();
+    expect(within(row).getByText('Bhagavad Gita')).toBeInTheDocument();
+    const one = within(t).getByText('Who founded the Sampraday?').closest('tr');
+    expect(within(one).getByText('Satsang')).toHaveClass('pill');
+    expect(within(one).queryByText('Sanatan')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Edit question 14' }));
+    const d = await screen.findByRole('dialog', { name: 'Question #14' });
+    const g = within(d).getByRole('group', { name: /Quiz groups/ });
+    expect(within(g).getByRole('checkbox', { name: /Sabha 1-10/ })).toBeChecked();
+    expect(within(g).getByRole('checkbox', { name: /Bhagavad Gita/ })).toBeChecked();
+    expect(within(g).getByRole('checkbox', { name: /Sabha 11-20/ })).not.toBeChecked();
+    expect(within(d).queryByText(/every quiz group chosen/)).not.toBeInTheDocument();
+  });
+
+  test('sidebar footer says Milestone 3', async () => {
+    mount();
+    await table();
+    expect(screen.getByText('Version 1 · Milestone 3')).toBeInTheDocument();
   });
 
   test('publish a draft: saves the change first, then publishes; the server refusal lists its problems', async () => {
@@ -385,13 +499,16 @@ describe('Questions page', () => {
       summary: { rows: 3, ready: 1, errors: 1, skipped: 1, newQuizGroups: [{ mode: 'sanatan', name: 'Puranas' }] },
       rows: [
         { row: 2, status: 'ready', errors: [], warnings: [{ column: 'Quiz group / Topic', message: 'New Sanatan quiz group "Puranas" will be created' }],
-          question: { mode: 'sanatan', type: 'multiple_choice', text: { en: 'Who wrote the Puranas?', gu: 'પુરાણો કોણે લખ્યા?' }, quizGroup: 'Puranas', ageGroups: ['Vadil'], options: 4 } },
+          question: { modes: ['sanatan', 'satsang'], mode: 'sanatan', type: 'multiple_choice', text: { en: 'Who wrote the Puranas?', gu: 'પુરાણો કોણે લખ્યા?' },
+            quizGroup: 'Puranas', quizGroups: ['Puranas', 'Sabha 1-10'], ageGroups: ['Vadil'], options: 4 } },
         { row: 3, status: 'error', errors: [{ column: 'Correct answer', message: 'Mark exactly 1 correct option (now 0)' }], warnings: [] },
         { row: 4, status: 'skipped', reason: 'example', errors: [], warnings: [] },
       ] });
     mount();
     await user.click(await screen.findByRole('button', { name: /Import/ }));
     const d = await screen.findByRole('dialog', { name: 'Import questions' });
+    expect(within(d).getByText(/27 columns \(A to AA\)/)).toBeInTheDocument();
+    expect(within(d).getByText(/MODE, QUIZ GROUP \/ TOPIC and AGE GROUPS are multi-select/)).toBeInTheDocument();
     await user.click(within(d).getByRole('button', { name: /Template \(\.xlsx\)/ }));
     await waitFor(() => expect(calls(/template\?format=xlsx/)).toHaveLength(1));
 
@@ -400,6 +517,7 @@ describe('Questions page', () => {
     await user.upload(within(d).getByLabelText('Question sheet'), new File(['x'], 'q.xlsx'));
     const t = await within(d).findByRole('table', { name: 'Import preview' });
     expect(within(t).getByText('Who wrote the Puranas?')).toBeInTheDocument();
+    expect(within(t).getByText('Satsang + Sanatan · Multiple choice · Puranas, Sabha 1-10')).toBeInTheDocument();
     expect(within(t).getByText(/Mark exactly 1 correct option/)).toBeInTheDocument();
     expect(within(t).getByText(/will be created/)).toBeInTheDocument();
     expect(within(t).getByText('Example row')).toBeInTheDocument();

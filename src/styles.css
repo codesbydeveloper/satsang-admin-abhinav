@@ -167,6 +167,7 @@ dl.facts dd { margin:0; font-weight:500; }
 .modal .notice { margin:4px 0 16px; }
 .notice.danger { border-left-color:var(--err); background:var(--err-soft); }
 .notice.success { border-left-color:var(--ok); background:var(--ok-soft); }
+.notice.warn { border-left-color:var(--warn); background:var(--warn-bg); }
 .notice.info { border-left-color:var(--brand); background:var(--brand-soft); }
 .current-name { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:10px 14px; border:1px solid var(--line); border-radius:var(--radius-sm); background:var(--surface-2); margin:6px 0 16px; }
 @keyframes fade { from { opacity:0; } }
@@ -509,6 +510,10 @@ tr.row-changed td:first-child { box-shadow:inset 3px 0 0 var(--brand); }
 .age-picks { border:1px solid var(--line); border-radius:var(--radius-sm); padding:8px 12px 4px; margin:4px 0 12px; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:2px 12px; }
 .age-picks legend { padding:0 4px; font-weight:600; font-size:13px; } .age-picks legend .link { font-size:12px; }
 .age-picks label.check { margin:4px 0; font-size:13px; }
+.mode-picks, .group-picks { border:1px solid var(--line); border-radius:var(--radius-sm); padding:6px 12px 4px; margin:4px 0 12px; display:flex; flex-wrap:wrap; gap:2px 18px; }
+.mode-picks legend, .group-picks legend { padding:0 4px; font-weight:600; font-size:13px; }
+.mode-picks label.check, .group-picks label.check { margin:4px 0; font-size:13px; }
+.group-picks { max-height:180px; overflow:auto; } .group-picks > p { margin:4px 0; }
 .problem-list { margin:6px 0 10px; padding-left:20px; color:var(--err); font-size:13px; }
 .warn-list { margin:4px 0; padding-left:20px; color:var(--warn); font-size:12.5px; }
 .problem-list li, .warn-list li { margin:2px 0; }

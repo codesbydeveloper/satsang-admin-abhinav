@@ -31,9 +31,17 @@ let seq = 0;
 const key = () => `o${++seq}`;
 const opt = (o = {}) => ({ key: key(), textEn: o.textEn || '', textGu: o.textGu || '', isCorrect: !!o.isCorrect });
 
-/** A new question's form. */
+/** Every mode of a question (backend `modes`; older views only `mode`), in the MODES order. */
+export const modesOf = (q) => {
+  const list = q?.modes?.length ? q.modes : (q?.mode ? [q.mode] : []);
+  return MODES.map((m) => m.key).filter((k) => list.includes(k));
+};
+/** Every quiz group of a question (backend `quizGroups`; older views only `quizGroup`). */
+export const groupsOf = (q) => (Array.isArray(q?.quizGroups) ? q.quizGroups : (q?.quizGroup ? [q.quizGroup] : []));
+
+/** A new question's form. One question can be in both modes and in several quiz groups. */
 export const emptyForm = (mode = 'satsang') => ({
-  mode, quizGroupId: '', ageGroups: [], difficulty: 'easy', type: 'multiple_choice', useIn: 'both',
+  modes: [mode], quizGroupIds: [], ageGroups: [], difficulty: 'easy', type: 'multiple_choice', useIn: 'both',
   textEn: '', textGu: '', explanationEn: '', explanationGu: '',
   options: [opt({ isCorrect: true }), opt(), opt()],
 });
@@ -46,7 +54,7 @@ export function fromQuestion(q) {
     options = options.map((o, i) => ({ ...o, isCorrect: false, pos: pos[i] })).sort((a, b) => a.pos - b.pos).map(({ pos: _p, ...o }) => o);
   }
   return {
-    mode: q.mode, quizGroupId: q.quizGroup ? String(q.quizGroup.id) : '', ageGroups: [...q.ageGroups], difficulty: q.difficulty,
+    modes: modesOf(q), quizGroupIds: groupsOf(q).map((g) => Number(g.id)), ageGroups: [...q.ageGroups], difficulty: q.difficulty,
     type: q.type, useIn: q.useIn || 'both', textEn: q.text.en || '', textGu: q.text.gu || '',
     explanationEn: q.explanation.en || '', explanationGu: q.explanation.gu || '', options,
   };
@@ -57,7 +65,8 @@ const t = (s) => (s || '').trim() || null;
 /** The form → the POST / PATCH body. Arrange: the list order is the correct order (correctPosition 1..n). */
 export function toBody(f) {
   return {
-    mode: f.mode, quizGroupId: f.quizGroupId ? Number(f.quizGroupId) : null, type: f.type, difficulty: f.difficulty, useIn: f.useIn,
+    modes: MODES.map((m) => m.key).filter((k) => f.modes.includes(k)),
+    quizGroupIds: [...f.quizGroupIds].map(Number).sort((a, b) => a - b), type: f.type, difficulty: f.difficulty, useIn: f.useIn,
     ageGroups: [...f.ageGroups], textEn: t(f.textEn), textGu: t(f.textGu), explanationEn: t(f.explanationEn), explanationGu: t(f.explanationGu),
     options: f.options.map((o, i) => (f.type === 'arrange_order'
       ? { textEn: t(o.textEn), textGu: t(o.textGu), correctPosition: i + 1 }
@@ -72,6 +81,32 @@ export function patchOf(before, after) {
   for (const k of Object.keys(b)) if (JSON.stringify(a[k]) !== JSON.stringify(b[k])) out[k] = b[k];
   if (out.type && !out.options) out.options = b.options;
   return out;
+}
+
+/** Ticks / unticks a mode. At least one stays ticked; unticking a mode drops its quiz groups. */
+export function toggleMode(f, mode, on, groups = []) {
+  if (on) return f.modes.includes(mode) ? f : { ...f, modes: [...f.modes, mode] };
+  const modes = f.modes.filter((m) => m !== mode);
+  if (modes.length === 0) return f;
+  const modeOfGroup = new Map(groups.map((g) => [Number(g.id), g.mode]));
+  return { ...f, modes, quizGroupIds: f.quizGroupIds.filter((id) => modes.includes(modeOfGroup.get(Number(id)))) };
+}
+/** Ticks / unticks a quiz group. */
+export const toggleGroup = (f, id, on) => ({
+  ...f, quizGroupIds: on ? [...new Set([...f.quizGroupIds, Number(id)])] : f.quizGroupIds.filter((x) => x !== Number(id)),
+});
+
+/**
+ * A warning, never a block: both modes are ticked but every chosen quiz group belongs to one mode, so in the other mode
+ * the question is in no quiz group. null = nothing to say.
+ */
+export function modeGroupWarning(f, groups = []) {
+  if (f.modes.length < 2 || f.quizGroupIds.length === 0) return null;
+  const used = new Set(groups.filter((g) => f.quizGroupIds.includes(Number(g.id))).map((g) => g.mode));
+  if (used.size !== 1) return null;
+  const [only] = used;
+  const other = f.modes.find((m) => m !== only);
+  return `Both modes are ticked, but every quiz group chosen is ${modeLabel(only)}. In ${modeLabel(other)} this question is in no quiz group: add a ${modeLabel(other)} group too, or untick ${modeLabel(other)}.`;
 }
 
 /** Switching the type keeps what fits: True / False gets its two fixed options, the others keep the texts. */
@@ -122,6 +157,7 @@ export function structureProblems(f) {
   const out = [];
   const add = (field, message) => out.push({ field, message });
   const lim = typeLimits(f.type);
+  if (!f.modes?.length) add('modes', 'Tick at least one mode');
   if (!t(f.textEn) && !t(f.textGu)) add('text', 'Write the question (English or Gujarati)');
   if (f.options.length < lim.min || f.options.length > lim.max) add('options', `${lim.label} needs ${lim.min} to ${lim.max} options`);
   f.options.forEach((o, i) => { if (!t(o.textEn) && !t(o.textGu)) add(`options.${i}`, `Option ${i + 1} has no text`); });

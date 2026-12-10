@@ -5,7 +5,8 @@ import { Drawer, EmptyRow, Err, PageHead, Pager, RefreshButton, useAction, useTo
 import { Icon } from '../components/icons';
 import QuestionEditor from '../components/QuestionEditor';
 import {
-  correctPercent, DIFFICULTIES, difficultyLabel, EMPTY_FILTERS, filterParams, modeLabel, MODES, saveBlob, sheetError, skipReason,
+  correctPercent, DIFFICULTIES, difficultyLabel, EMPTY_FILTERS, filterParams, groupsOf, modeLabel, MODES, modesOf, saveBlob,
+  sheetError, skipReason,
   statusOf, STATUSES, typeLabel, TYPES, uploadErrorMessage, USE_IN, useInLabel,
 } from '../questions';
 
@@ -187,16 +188,19 @@ function QuestionRow({ q, checked, onCheck, onEdit }) {
   const st = statusOf(q.status);
   const pct = correctPercent(q.stats);
   const blockers = q.status !== 'published' ? (q.publishProblems || []).length : 0;
+  const groups = groupsOf(q);
   return (
     <tr className={checked ? 'selected' : undefined}>
       <td className="check-col"><input type="checkbox" checked={checked} onChange={onCheck} aria-label={`Select question ${q.id}`} /></td>
       <td className="q-cell">
         <div className="cell-main">{q.text.en || <span className="muted">No English</span>}</div>
         {q.text.gu ? <div className="cell-sub" lang="gu">{q.text.gu}</div> : <div className="cell-sub">No Gujarati</div>}
-        <div className="cell-sub">#{q.id} · {modeLabel(q.mode)} · {useInLabel(q.useIn)}{q.image ? ' · picture' : ''}{q.sample ? ' · sample' : ''}</div>
+        <div className="cell-sub q-modes">{modesOf(q).map((m) => <span key={m} className="pill brand">{modeLabel(m)}</span>)}
+          {' '}#{q.id} · {useInLabel(q.useIn)}{q.image ? ' · picture' : ''}{q.sample ? ' · sample' : ''}</div>
       </td>
       <td>{typeLabel(q.type)}</td>
-      <td>{q.quizGroup ? q.quizGroup.name.en : <span className="muted">—</span>}</td>
+      <td>{groups.length === 0 ? <span className="muted">—</span>
+        : groups.map((g) => <div key={g.id}>{g.name.en}</div>)}</td>
       <td><AgeChips keys={q.ageGroups} /></td>
       <td>{difficultyLabel(q.difficulty)}</td>
       <td><span className={`pill ${st.tone}`}>{st.label}</span>
@@ -271,6 +275,11 @@ export function CountsPanel() {
   );
 }
 
+// Group names of an import row (new layout: quizGroups; old layout: one quizGroup name), as " · a, b".
+const importGroupNames = (q) => {
+  const names = q.quizGroups?.length ? q.quizGroups : (q.quizGroup ? [q.quizGroup] : []);
+  return names.length ? ` · ${names.join(', ')}` : '';
+};
 const ROW_TONES = { ready: ['Ready', 'ok'], error: ['Error', 'err'], skipped: ['Skipped', 'muted'] };
 
 // Import: template → upload .xlsx / .csv → preview with row-by-row errors / warnings → confirm (arrives as drafts).
@@ -318,7 +327,8 @@ export function ImportDrawer({ onClose, onImported }) {
         </div>
       ) : <>
         <h4 className="form-section">1. Template</h4>
-        <p className="hint">Fill in the client’s question template (tab “Questions”). Only rows with Status “Reviewed - ready to import” are imported; everything arrives as a draft.</p>
+        <p className="hint">Fill in the client’s question template: tab “Questions”, 27 columns (A to AA), matched by their header names. Only rows with Status “Reviewed - ready to import” are imported; everything arrives as a draft.</p>
+        <p className="hint">MODE, QUIZ GROUP / TOPIC and AGE GROUPS are multi-select: put several values in one cell, separated by commas (for example “Satsang, Sanatan” or “All Age Groups”). One question can be in both modes; each quiz group must already exist and belong to one of the row’s modes. Sheets in the older layout still import as before.</p>
         <div className="row">
           <button type="button" className="btn-secondary btn-sm" onClick={() => template('xlsx')}><Icon name="download" size={14} />Template (.xlsx)</button>
           <button type="button" className="btn-secondary btn-sm" onClick={() => template('csv')}><Icon name="download" size={14} />Template (.csv)</button>
@@ -368,7 +378,7 @@ export function ImportDrawer({ onClose, onImported }) {
                       <td>{r.question ? <>
                         <div className="cell-main">{r.question.text.en || '—'}</div>
                         {r.question.text.gu && <div className="cell-sub" lang="gu">{r.question.text.gu}</div>}
-                        <div className="cell-sub">{modeLabel(r.question.mode)} · {typeLabel(r.question.type)}{r.question.quizGroup ? ` · ${r.question.quizGroup}` : ''}</div>
+                        <div className="cell-sub">{modesOf(r.question).map(modeLabel).join(' + ')} · {typeLabel(r.question.type)}{importGroupNames(r.question)}</div>
                       </> : <span className="muted">—</span>}</td>
                       <td>
                         {r.status === 'skipped' && <div className="muted">{skipReason(r)}</div>}

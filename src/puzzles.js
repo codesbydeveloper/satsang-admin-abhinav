@@ -1,6 +1,5 @@
 // Helpers for the Puzzles page (Milestone 3, Puzzles part 1; backend /admin/puzzles, docs/postman-puzzles.md).
-// The backend is the authority; on two points the panel is stricter on purpose: at least 5 words in EACH language before
-// publishing (backend: 3, one language is enough) and no spaces inside a word (the backend ignores them in the grid).
+// The backend is the authority on every rule; the checks here only help the admin before sending.
 import { AGE_GROUPS } from './ageGroups';
 
 export const PUZZLE_TYPES = [
