@@ -5,7 +5,7 @@ import { Drawer, EmptyRow, Err, PageHead, Pager, RefreshButton, useAction, useTo
 import { Icon } from '../components/icons';
 import QuestionEditor from '../components/QuestionEditor';
 import {
-  correctPercent, DIFFICULTIES, difficultyLabel, EMPTY_FILTERS, filterParams, groupsOf, modeLabel, MODES, modesOf, saveBlob,
+  ageGroupsOf, correctPercent, DIFFICULTIES, difficultyLabel, EMPTY_FILTERS, filterParams, groupsOf, modeLabel, MODES, modesOf, saveBlob,
   sheetError, skipReason,
   statusOf, STATUSES, typeLabel, TYPES, uploadErrorMessage, USE_IN, useInLabel,
 } from '../questions';
@@ -145,7 +145,7 @@ export default function Questions() {
               <tbody>
                 {!data && !error && <EmptyRow cols={9} icon="quiz">Loading…</EmptyRow>}
                 {data && rows.length === 0 && <EmptyRow cols={9} icon="quiz">No questions{filtered ? ' match these filters' : ' yet'}.</EmptyRow>}
-                {rows.map((q) => <QuestionRow key={q.id} q={q} checked={selected.has(q.id)} onCheck={() => toggle(q.id)} onEdit={() => setEditing(q)} />)}
+                {rows.map((q) => <QuestionRow key={q.id} q={q} checked={selected.has(q.id)} onCheck={() => toggle(q.id)} onEdit={() => setEditing(q)} allGroups={groups} />)}
               </tbody>
             </table>
           </div>
@@ -184,11 +184,11 @@ export function AgeChips({ keys }) {
   );
 }
 
-function QuestionRow({ q, checked, onCheck, onEdit }) {
+function QuestionRow({ q, checked, onCheck, onEdit, allGroups }) {
   const st = statusOf(q.status);
   const pct = correctPercent(q.stats);
   const blockers = q.status !== 'published' ? (q.publishProblems || []).length : 0;
-  const groups = groupsOf(q);
+  const groups = groupsOf(q, allGroups);
   return (
     <tr className={checked ? 'selected' : undefined}>
       <td className="check-col"><input type="checkbox" checked={checked} onChange={onCheck} aria-label={`Select question ${q.id}`} /></td>
@@ -201,7 +201,7 @@ function QuestionRow({ q, checked, onCheck, onEdit }) {
       <td>{typeLabel(q.type)}</td>
       <td>{groups.length === 0 ? <span className="muted">—</span>
         : groups.map((g) => <div key={g.id}>{g.name.en}</div>)}</td>
-      <td><AgeChips keys={q.ageGroups} /></td>
+      <td><AgeChips keys={ageGroupsOf(q)} /></td>
       <td>{difficultyLabel(q.difficulty)}</td>
       <td><span className={`pill ${st.tone}`}>{st.label}</span>
         {blockers > 0 && <div className="cell-sub" title={q.publishProblems.map((p) => p.message).join('\n')}>{blockers} to fix before publishing</div>}</td>

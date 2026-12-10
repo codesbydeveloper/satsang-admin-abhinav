@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import App from '../App';
 import { AuthProvider } from '../auth';
 import {
-  addOption, changeType, emptyForm, filterParams, fromQuestion, groupsOf, imageError, markCorrect, modeGroupWarning, modesOf,
+  addOption, ageGroupsOf, changeType, emptyForm, filterParams, fromQuestion, groupIdsOf, groupsOf, imageError, markCorrect, modeGroupWarning, modesOf,
   moveOption, patchOf, removeOption, sheetError, shuffleItems, skipReason, structureProblems, toBody, toggleGroup, toggleMode,
 } from '../questions';
 
@@ -90,7 +90,7 @@ beforeEach(() => {
       if (g.questions) return json(409, { error: { code: 'QUIZ_GROUP_IN_USE', message: `${g.questions} question(s) use this quiz group: move them or deactivate the group instead` } });
       state.groups = state.groups.filter((x) => x !== g); return json(200, { deleted: true, id: g.id });
     }
-    if (path === '/admin/questions' && m === 'GET') return json(200, { questions: state.questions, page: 1, pageSize: 25, total: state.questions.length });
+    if (path === '/admin/questions' && m === 'GET') { const qs = state.listRows || state.questions; return json(200, { questions: qs, page: 1, pageSize: 25, total: qs.length }); }
     if (path === '/admin/questions' && m === 'POST') {
       const qgs = body.quizGroupIds.map((id) => state.groups.find((g) => g.id === id));
       const q = question({ id: 50, modes: body.modes, mode: body.modes[0], quizGroups: qgs, quizGroup: qgs[0] || null, type: body.type, text: { en: body.textEn, gu: body.textGu }, ageGroups: body.ageGroups,
@@ -204,6 +204,27 @@ describe('helpers', () => {
     // the order of ticking does not make a change
     expect(patchOf(f, { ...f, quizGroupIds: [6, 1] })).toEqual({});
     expect(patchOf(f, toggleGroup(f, 2, true))).toEqual({ quizGroupIds: [1, 2, 6] });
+  });
+
+  test('loading reads every backend shape of modes, quiz groups and age groups', () => {
+    // quizGroupIds only (no quizGroups objects), modes as a list
+    expect(groupIdsOf({ quizGroupIds: [6, 1], quizGroups: [] })).toEqual([6, 1]);
+    // empty quizGroups but the older quizGroup set
+    expect(groupIdsOf({ quizGroups: [], quizGroup: { id: 2 } })).toEqual([2]);
+    expect(groupIdsOf({ quizGroupId: '6' })).toEqual([6]);
+    expect(groupIdsOf({ quizGroupIds: '1, 2' })).toEqual([1, 2]);
+    expect(groupIdsOf({ quizGroups: null, quizGroup: null })).toEqual([]);
+    expect(groupsOf({ quizGroupIds: [6] }, GROUPS)[0].name.en).toBe('Bhagavad Gita');
+    expect(modesOf({ modes: 'sanatan,satsang' })).toEqual(['satsang', 'sanatan']);
+    expect(modesOf({ modes: [], mode: 'Sanatan' })).toEqual(['sanatan']);
+    // age groups: keys, labels, { key } objects, a comma string, or the older single ageGroup
+    expect(ageGroupsOf({ ageGroups: ['Vadil', 'Shishu'] })).toEqual(['Shishu', 'Vadil']);
+    expect(ageGroupsOf({ ageGroups: [{ key: 'Bals/Balikas A' }, { ageGroup: 'Vadil' }] })).toEqual(['Bals/Balikas A', 'Vadil']);
+    expect(ageGroupsOf({ ageGroups: 'Shishu, Yuvaks/Yuvatis A' })).toEqual(['Shishu', 'Yuvak/Yuvatis A']);
+    expect(ageGroupsOf({ ageGroups: [], ageGroup: 'Vadil' })).toEqual(['Vadil']);
+    expect(ageGroupsOf({})).toEqual([]);
+    const f = fromQuestion(question({ modes: undefined, mode: 'satsang', quizGroups: undefined, quizGroup: null, quizGroupIds: [1, 2], ageGroups: 'Vadil' }));
+    expect(f).toMatchObject({ modes: ['satsang'], quizGroupIds: [1, 2], ageGroups: ['Vadil'] });
   });
 
   test('toggleMode keeps at least one mode and drops the groups of an unticked mode', () => {
@@ -391,6 +412,56 @@ describe('Questions page', () => {
     expect(within(g).getByRole('checkbox', { name: /Bhagavad Gita/ })).toBeChecked();
     expect(within(g).getByRole('checkbox', { name: /Sabha 11-20/ })).not.toBeChecked();
     expect(within(d).queryByText(/every quiz group chosen/)).not.toBeInTheDocument();
+  });
+
+  test('opening a published question shows its groups and age groups ticked; saving keeps them', async () => {
+    const user = userEvent.setup();
+    const full = question({ id: 15, status: 'published', text: { en: 'Published both', gu: 'બંને' }, modes: ['satsang', 'sanatan'],
+      quizGroups: [GROUPS[0], GROUPS[2]], quizGroupIds: [1, 6], ageGroups: ['Shishu', 'Vadil'] });
+    state.questions.push(full);
+    // the list row is the older, shorter view: one mode, one group, no age groups. The editor loads the question itself.
+    const { modes: _m, quizGroups: _g, quizGroupIds: _i, ...older } = full;
+    state.listRows = [...state.questions.slice(0, -1), { ...older, ageGroups: [] }];
+    mount();
+    await user.click(await screen.findByRole('button', { name: 'Edit question 15' }));
+    const d = await screen.findByRole('dialog', { name: 'Question #15' });
+    await waitFor(() => expect(calls(/\/admin\/questions\/15$/)).toHaveLength(1));
+    const modes = within(d).getByRole('group', { name: /Modes/ });
+    await waitFor(() => expect(within(modes).getByRole('checkbox', { name: 'Sanatan' })).toBeChecked());
+    expect(within(modes).getByRole('checkbox', { name: 'Satsang' })).toBeChecked();
+    const g = within(d).getByRole('group', { name: /Quiz groups/ });
+    expect(within(g).getByText('(2 chosen, from both modes)')).toBeInTheDocument();
+    expect(within(g).getByRole('checkbox', { name: /Sabha 1-10/ })).toBeChecked();
+    expect(within(g).getByRole('checkbox', { name: /Bhagavad Gita/ })).toBeChecked();
+    expect(within(g).getByRole('checkbox', { name: /Sabha 11-20/ })).not.toBeChecked();
+    expect(within(d).getByText('(2 chosen)')).toBeInTheDocument();   // age groups
+    expect(within(d).getByLabelText('Shishu')).toBeChecked();
+    expect(within(d).getByLabelText('Vadil')).toBeChecked();
+    expect(within(d).queryByText('Unsaved changes')).not.toBeInTheDocument();
+    // nothing changed: the form saves exactly the question's values, so nothing is sent and nothing is erased
+    expect(within(d).getByRole('button', { name: 'Save changes' })).toBeDisabled();
+    expect(toBody(fromQuestion(full))).toMatchObject({ modes: ['satsang', 'sanatan'], quizGroupIds: [1, 6], ageGroups: ['Shishu', 'Vadil'] });
+    // another change is sent alone: groups, modes and age groups are not in the PATCH
+    await user.selectOptions(within(d).getByLabelText('Difficulty'), 'hard');
+    await user.click(within(d).getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(calls(/\/admin\/questions\/15$/, 'PATCH')).toHaveLength(1));
+    expect(bodyOf(/\/admin\/questions\/15$/, 'PATCH')).toEqual({ difficulty: 'hard' });
+    expect(within(g).getByRole('checkbox', { name: /Bhagavad Gita/ })).toBeChecked();
+    expect(within(d).getByLabelText('Vadil')).toBeChecked();
+  });
+
+  test('a failed fresh load keeps the list row values', async () => {
+    const user = userEvent.setup();
+    const base = global.fetch.getMockImplementation();
+    global.fetch.mockImplementation((url, o) => (/\/admin\/questions\/11$/.test(url) && (o?.method || 'GET') === 'GET'
+      ? json(500, { error: { code: 'SERVER', message: 'down' } }) : base(url, o)));
+    mount();
+    await user.click(await screen.findByRole('button', { name: 'Edit question 11' }));
+    const d = await screen.findByRole('dialog', { name: 'Question #11' });
+    await waitFor(() => expect(calls(/\/admin\/questions\/11$/)).toHaveLength(1));
+    expect(within(within(d).getByRole('group', { name: /Quiz groups/ })).getByRole('checkbox', { name: /Sabha 1-10/ })).toBeChecked();
+    expect(within(d).getByLabelText('Bals/Balikas A')).toBeChecked();
+    expect(within(d).queryByRole('alert')).not.toBeInTheDocument();
   });
 
   test('sidebar footer says Milestone 3', async () => {

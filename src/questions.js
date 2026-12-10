@@ -1,6 +1,8 @@
 // Helpers for the Question Bank pages (M3 chunk 3.1B; backend 3.1A /admin/questions, /admin/quiz-groups).
 // The backend is the authority on every rule; the checks here only help the admin before sending.
 
+import { AGE_GROUPS } from './ageGroups';
+
 export const MODES = [{ key: 'satsang', label: 'Satsang' }, { key: 'sanatan', label: 'Sanatan' }];
 export const TYPES = [
   { key: 'multiple_choice', label: 'Multiple choice', min: 2, max: 6 },
@@ -31,13 +33,40 @@ let seq = 0;
 const key = () => `o${++seq}`;
 const opt = (o = {}) => ({ key: key(), textEn: o.textEn || '', textGu: o.textGu || '', isCorrect: !!o.isCorrect });
 
-/** Every mode of a question (backend `modes`; older views only `mode`), in the MODES order. */
+// Reading a question's modes, quiz groups and age groups. The backend has sent several shapes over time (modes /
+// quizGroups / quizGroupIds since 19dbc46, mode / quizGroup / quizGroupId before), lists may arrive as comma strings,
+// ids as strings: every reader takes the first non-empty form, so opening a question never shows "0 chosen" for values
+// it has (and saving never erases them).
+const listOf = (v) => {
+  if (Array.isArray(v)) return v.filter((x) => x != null && x !== '');
+  if (typeof v === 'string') return v.split(',').map((s) => s.trim()).filter(Boolean);
+  return v != null && v !== '' ? [v] : [];
+};
+const firstList = (...candidates) => candidates.map(listOf).find((l) => l.length) || [];
+const norm = (s) => String(s).toLowerCase().replace(/[^a-z0-9]/g, '');
+
+/** Every mode of a question (`modes`, else `mode`), in the MODES order. */
 export const modesOf = (q) => {
-  const list = q?.modes?.length ? q.modes : (q?.mode ? [q.mode] : []);
+  const list = firstList(q?.modes, q?.mode).map((m) => (typeof m === 'object' ? m.key ?? m.mode : m)).map((m) => norm(m));
   return MODES.map((m) => m.key).filter((k) => list.includes(k));
 };
-/** Every quiz group of a question (backend `quizGroups`; older views only `quizGroup`). */
-export const groupsOf = (q) => (Array.isArray(q?.quizGroups) ? q.quizGroups : (q?.quizGroup ? [q.quizGroup] : []));
+/** Every quiz-group id of a question (`quizGroupIds`, else `quizGroups`, else `quizGroup` / `quizGroupId`), as numbers. */
+export const groupIdsOf = (q) => {
+  const ids = firstList(q?.quizGroupIds, q?.quizGroups, q?.quizGroup, q?.quizGroupId)
+    .map((g) => Number(typeof g === 'object' ? g.id : g)).filter((n) => Number.isInteger(n) && n > 0);
+  return [...new Set(ids)];
+};
+/** Every quiz group of a question as objects (for names); ids alone are looked up in `all` (the quiz-group list). */
+export const groupsOf = (q, all = []) => {
+  const objs = firstList(q?.quizGroups, q?.quizGroup).filter((g) => typeof g === 'object');
+  if (objs.length) return objs;
+  return groupIdsOf(q).map((id) => all.find((g) => Number(g.id) === id) || { id, name: { en: `#${id}`, gu: null } });
+};
+/** Every age-group key of a question, in age order: keys, labels ("Yuvaks/Yuvatis A") or { key } objects; `ageGroups`, else `ageGroup`. */
+export const ageGroupsOf = (q) => {
+  const raw = firstList(q?.ageGroups, q?.ageGroup).map((a) => (typeof a === 'object' ? a.key ?? a.ageGroup : a)).map(norm);
+  return AGE_GROUPS.filter((g) => raw.includes(norm(g.key)) || raw.includes(norm(g.label))).map((g) => g.key);
+};
 
 /** A new question's form. One question can be in both modes and in several quiz groups. */
 export const emptyForm = (mode = 'satsang') => ({
@@ -54,7 +83,7 @@ export function fromQuestion(q) {
     options = options.map((o, i) => ({ ...o, isCorrect: false, pos: pos[i] })).sort((a, b) => a.pos - b.pos).map(({ pos: _p, ...o }) => o);
   }
   return {
-    modes: modesOf(q), quizGroupIds: groupsOf(q).map((g) => Number(g.id)), ageGroups: [...q.ageGroups], difficulty: q.difficulty,
+    modes: modesOf(q), quizGroupIds: groupIdsOf(q), ageGroups: ageGroupsOf(q), difficulty: q.difficulty,
     type: q.type, useIn: q.useIn || 'both', textEn: q.text.en || '', textGu: q.text.gu || '',
     explanationEn: q.explanation.en || '', explanationGu: q.explanation.gu || '', options,
   };

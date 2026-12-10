@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { adminApi } from '../api';
 import { useAuth } from '../auth';
 import { AGE_GROUPS } from '../ageGroups';
@@ -33,6 +33,24 @@ export default function QuestionEditor({ question: start, groups, mode = 'satsan
   const groupWarning = modeGroupWarning(form, groups);
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
   const setOpt = (i, k) => (e) => setForm({ ...form, options: form.options.map((o, j) => (j === i ? { ...o, [k]: e.target.value } : o)) });
+
+  // Opening an existing question: load it fresh from the server (the list row may be older or shorter), unless the
+  // admin has already started editing. A failed load keeps the list row's values.
+  const formRef = useRef(form); formRef.current = form;
+  const initialRef = useRef(initial); initialRef.current = initial;
+  const questionRef = useRef(question); questionRef.current = question;
+  useEffect(() => {
+    if (!start?.id) return undefined;
+    let live = true;
+    adminApi.question(start.id).then((r) => {
+      // skip if the admin has edited, or a save / status change already replaced the question
+      if (!live || !r?.question || formRef.current !== initialRef.current || questionRef.current !== start) return;
+      const f = fromQuestion(r.question);
+      setQuestion(r.question); setInitial(f); setForm(f);
+    }).catch(() => { /* keep the list row */ });
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [start?.id]);
 
   const adopt = (q, message) => {
     const f = fromQuestion(q);
