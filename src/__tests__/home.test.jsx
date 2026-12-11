@@ -4,7 +4,7 @@ import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import App from '../App';
 import { AuthProvider } from '../auth';
-import { fromLocalInput, isHttpsUrl, newsStatus, spinStats, streakAmounts, streakForm, toLocalInput } from '../home';
+import { fromLocalInput, isHttpsUrl, milestoneChanges, milestoneErrors, newsStatus, sortMilestoneRows, spinStats, streakAmounts, streakForm, toLocalInput } from '../home';
 import { donateError } from '../pages/Donate';
 import { newsErrors } from '../pages/News';
 
@@ -28,7 +28,11 @@ const WHEEL = { isDefault: true, updatedBy: null, updatedAt: null, note: 'Built-
   { index: 2, label: 'Jackpot', sparks: 100, weight: 20, chancePercent: 20 },
 ] };
 const STREAK = { isDefault: true, amounts: [5, 10, 15, 20, 25, 30, 50], updatedBy: null, updatedAt: null, note: '' };
+const MILESTONES = { note: 'Each milestone day is paid once per profile ever (from the server).', milestones: [
+  { day: 30, sparks: 25, active: true, updatedBy: null, updatedAt: null }, { day: 100, sparks: 100, active: true, updatedBy: null, updatedAt: null },
+  { day: 365, sparks: 500, active: true, updatedBy: null, updatedAt: null }] };
 
+let milestonesFail;
 let role; let donate; let winners; let winnersFail;
 const calls = (re, method = 'GET') => global.fetch.mock.calls.filter(([u, o]) => re.test(u) && (o?.method || 'GET') === method);
 const bodyOf = (re, method) => JSON.parse(calls(re, method).at(-1)[1].body);
@@ -36,7 +40,7 @@ let loc;
 function Spy() { loc = useLocation(); return null; }
 
 beforeEach(() => {
-  role = 'full_admin';
+  role = 'full_admin'; milestonesFail = false;
   donate = { donateUrl: '', isDefault: true, defaultDonateUrl: '', updatedBy: null, updatedAt: null };
   winners = { enabled: true, isDefault: true, defaultEnabled: true, updatedBy: null, updatedAt: null }; winnersFail = false;
   sessionStorage.setItem('ssa_admin_token', 'tok');
@@ -63,6 +67,11 @@ beforeEach(() => {
     if (url.endsWith('/admin/home/spin-winners')) return json(200, winners);
     if (url.endsWith('/admin/home/streak-bonus') && m === 'PUT') return json(200, { ...STREAK, isDefault: false, amounts: body.amounts });
     if (url.endsWith('/admin/home/streak-bonus')) return json(200, STREAK);
+    if (url.endsWith('/admin/home/streak-milestones') && m === 'PUT') {
+      if (milestonesFail) return json(400, { error: { code: 'VALIDATION', message: 'Each day can be used only once' } });
+      return json(200, { ...MILESTONES, milestones: body.milestones.map((x) => ({ ...x, updatedBy: 1, updatedAt: '2026-12-11T10:00:00.000Z' })) });
+    }
+    if (url.endsWith('/admin/home/streak-milestones')) return json(200, MILESTONES);
     if (url.endsWith('/admin/home/donate-url') && m === 'PUT') { donate = { ...donate, donateUrl: body.donateUrl, isDefault: false, updatedAt: '2026-11-26T10:00:00.000Z' }; return json(200, donate); }
     if (url.endsWith('/admin/home/donate-url')) return json(200, donate);
     return json(404, { error: { code: 'NOT_FOUND', message: 'unmocked' } });
@@ -288,6 +297,85 @@ test('Streak: day 1–7 and every day after; save asks first and sends 8 amounts
   await user.click(within(modal).getByRole('button', { name: 'Save changes' }));
   await screen.findByText('Streak Bonus saved');
   expect(bodyOf(/streak-bonus$/, 'PUT')).toEqual({ amounts: [5, 10, 15, 20, 25, 30, 50, 60] });
+});
+
+test('milestone helpers: errors per row, sort by day (unfinished rows last), changes by day', () => {
+  const r = (day, sparks, active = true) => ({ day, sparks, active });
+  expect(milestoneErrors([r('2', '0'), r('3650', '10000')])).toEqual([{}, {}]);
+  const bad = milestoneErrors([r('1', '5'), r('3651', '10001'), r('', ''), r('30', '1.5'), r('030', '-1')]);
+  expect(bad.map((e) => Object.keys(e))).toEqual([['day'], ['day', 'sparks'], ['day', 'sparks'], ['day', 'sparks'], ['day', 'sparks']]);
+  expect(bad[3].day).toBe('Day 30 is used more than once.'); expect(bad[4].day).toBe(bad[3].day);
+  expect(sortMilestoneRows([r('', ''), r('100', '1'), r('30', '1')]).map((x) => x.day)).toEqual(['30', '100', '']);
+  const from = [r(30, 25), r(100, 100), r(365, 500)];
+  expect(milestoneChanges(from, from)).toEqual([]);
+  expect(milestoneChanges(from, [r(30, 25, false), r(50, 40), r(365, 500)])).toEqual([
+    { day: 30, from: r(30, 25), to: r(30, 25, false) }, { day: 50, from: null, to: r(50, 40) }, { day: 100, from: r(100, 100), to: null }]);
+});
+
+test('Streak milestones: add, switch off and remove; rows sort by day; confirm lists the changes; sends the whole list', async () => {
+  const user = userEvent.setup(); mount('/streak');
+  const card = await screen.findByRole('region', { name: 'Milestone bonuses' });
+  expect(await within(card).findByLabelText('Day for milestone 1')).toHaveValue(30);
+  expect(card).toHaveTextContent('Each milestone day is paid once per profile ever (from the server).');
+  const save = within(card).getByRole('button', { name: 'Save milestones' });
+  expect(save).toBeDisabled();
+
+  await user.click(within(card).getByRole('button', { name: 'Remove milestone 3' }));   // day 365
+  await user.click(within(card).getByRole('switch', { name: 'Active for milestone 2' }));   // day 100
+  await user.click(within(card).getByRole('button', { name: 'Add milestone' }));
+  await user.type(within(card).getByLabelText('Day for milestone 3'), '7');
+  expect(within(card).getByLabelText('Day for milestone 3')).toHaveValue(7);   // does not move while typing
+  expect(save).toBeDisabled();   // no Sparks yet
+  await user.type(within(card).getByLabelText('Sparks for milestone 3'), '10');
+  await user.click(save);
+  const days = () => within(card).getAllByLabelText(/^Day for milestone/).map((i) => i.valueAsNumber);
+  expect(days()).toEqual([7, 30, 100]);
+
+  const modal = await screen.findByRole('dialog', { name: 'Save the milestone bonuses?' });
+  expect(within(modal).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+    'Day 7: added, 10 Sparks', 'Day 100: 100 Sparks → 100 Sparks (not active)', 'Day 365: removed (was 500 Sparks)']);
+  expect(calls(/streak-milestones/, 'PUT')).toHaveLength(0);
+  await user.click(within(modal).getByRole('button', { name: 'Save changes' }));
+  await screen.findByText('Milestone bonuses saved');
+  expect(bodyOf(/streak-milestones$/, 'PUT')).toEqual({ milestones: [
+    { day: 7, sparks: 10, active: true }, { day: 30, sparks: 25, active: true }, { day: 100, sparks: 100, active: false }] });
+  expect(save).toBeDisabled();
+  expect(calls(/streak-bonus/, 'PUT')).toHaveLength(0);   // the daily amounts are not touched
+});
+
+test('Streak milestones: errors show on the row and block Save; Undo restores; a server error stays in the dialog', async () => {
+  milestonesFail = true;
+  const user = userEvent.setup(); mount('/streak');
+  const card = await screen.findByRole('region', { name: 'Milestone bonuses' });
+  const day2 = await within(card).findByLabelText('Day for milestone 2');
+  const save = within(card).getByRole('button', { name: 'Save milestones' });
+  await user.clear(day2); await user.type(day2, '30');
+  expect(within(card).getAllByText('Day 30 is used more than once.')).toHaveLength(2);
+  expect(day2).toHaveAccessibleDescription('Day 30 is used more than once.');
+  expect(save).toBeDisabled();
+  await user.clear(day2); await user.type(day2, '1');
+  expect(within(card).getByText('Use a whole number from 2 to 3,650.')).toBeInTheDocument();
+  await user.click(within(card).getByRole('button', { name: 'Undo changes' }));
+  expect(within(card).getByLabelText('Day for milestone 2')).toHaveValue(100);
+
+  const sparks = within(card).getByLabelText('Sparks for milestone 1');
+  await user.clear(sparks); await user.type(sparks, '10001');
+  expect(within(card).getByText('Use a whole number from 0 to 10,000.')).toBeInTheDocument();
+  expect(save).toBeDisabled();
+  await user.clear(sparks); await user.type(sparks, '50');
+  await user.click(save);
+  const modal = await screen.findByRole('dialog', { name: 'Save the milestone bonuses?' });
+  expect(modal).toHaveTextContent('Day 30: 25 Sparks → 50 Sparks');
+  await user.click(within(modal).getByRole('button', { name: 'Save changes' }));
+  expect(await within(modal).findByRole('alert')).toHaveTextContent('Each day can be used only once');
+  expect(within(card).getByLabelText('Sparks for milestone 1')).toHaveValue(50);   // nothing typed is lost
+});
+
+test('Streak milestones: a Content Editor cannot open the page and nothing is requested', async () => {
+  role = 'content_editor'; mount('/streak');
+  await waitFor(() => expect(loc.pathname).toBe('/dashboard'));
+  expect(screen.queryByText('Milestone bonuses')).toBeNull();
+  expect(calls(/streak-milestones/)).toHaveLength(0);
 });
 
 test('Donate: https only, Open link, empty hides the button', async () => {

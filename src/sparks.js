@@ -11,6 +11,7 @@ export const SPARKS_TYPES = {
   explore_import: 'Explore (before sign-up)',
   daily_spin: 'Daily Spin',
   streak: 'Streak',
+  streak_milestone: 'Streak milestone',
   quiz: 'Quiz',
   game: 'Game',
   puzzle: 'Puzzle',

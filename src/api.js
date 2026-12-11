@@ -213,6 +213,10 @@ export const adminApi = {
   // Streak Bonus: { isDefault, amounts: [day 1, day 2, …] } (days after the last repeat the last).
   streakBonus: () => api('/admin/home/streak-bonus'),
   saveStreakBonus: (amounts) => api('/admin/home/streak-bonus', { method: 'PUT', body: { amounts } }),
+  // Streak milestones: { milestones: [{ day, sparks, active, updatedBy, updatedAt }], note }. PUT replaces the whole list
+  // ([] = none); audited streak.milestones_changed.
+  streakMilestones: () => api('/admin/home/streak-milestones'),
+  saveStreakMilestones: (milestones) => api('/admin/home/streak-milestones', { method: 'PUT', body: { milestones } }),
   // Donate button: { donateUrl, isDefault, defaultDonateUrl }. "" hides the button in the app.
   donateUrl: () => api('/admin/home/donate-url'),
   saveDonateUrl: (donateUrl) => api('/admin/home/donate-url', { method: 'PUT', body: { donateUrl } }),

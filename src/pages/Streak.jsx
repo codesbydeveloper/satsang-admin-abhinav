@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { adminApi } from '../api';
 import { Err, fmt, Modal, PageHead, useAction, useToast } from '../components/ui';
 import { Icon } from '../components/icons';
+import StreakMilestones from '../components/StreakMilestones';
 import { CONFIRM_NOTE, MAX_STREAK_SPARKS, STREAK_DAYS, streakAmounts, streakForm, wholeNumber } from '../home';
 
 // Streak Bonus (Full Admin; backend /admin/home/streak-bonus, audited streak.amounts_changed). Each game day in a row
@@ -58,6 +59,7 @@ export default function Streak() {
           </form>
         )}
       </div>
+      <StreakMilestones />
       {confirming && (
         <Modal title="Save the Streak Bonus?" onClose={() => { if (!save.busy) setConfirming(false); }}>
           <ul className="change-list">{diffs.map((d) => <li key={d.i}>{name(d.i)}: <b>{d.from ?? '—'}</b> → <b>{d.to}</b></li>)}</ul>
