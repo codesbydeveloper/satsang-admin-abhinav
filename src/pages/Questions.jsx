@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { adminApi } from '../api';
-import { AGE_GROUPS, ageGroupLabel } from '../ageGroups';
+import { AGE_GROUPS, ageGroupLabel, sortAgeKeys } from '../ageGroups';
 import { Drawer, EmptyRow, Err, PageHead, Pager, RefreshButton, useAction, useToast } from '../components/ui';
 import { Icon } from '../components/icons';
 import QuestionEditor from '../components/QuestionEditor';
@@ -173,13 +173,16 @@ function Select({ label, value, onChange, options }) {
 }
 
 export function AgeChips({ keys }) {
-  if (!keys.length) return <span className="pill err">None</span>;
-  if (keys.length === AGE_GROUPS.length) return <span className="pill info">All ages</span>;
-  const shown = keys.slice(0, 3);
+  // One chip per name, in age order: both old Kishor keys read "Kishor/Kishori (old)". An unknown key is shown as is, last.
+  const ordered = sortAgeKeys(keys);
+  const labels = [...new Set([...ordered, ...keys.filter((k) => !ordered.includes(k))].map(ageGroupLabel))];
+  if (!labels.length) return <span className="pill err">None</span>;
+  if (AGE_GROUPS.every((g) => labels.includes(g.label)) && labels.length === AGE_GROUPS.length) return <span className="pill info">All ages</span>;
+  const shown = labels.slice(0, 3);
   return (
-    <div className="age-chips" title={keys.map(ageGroupLabel).join(', ')}>
-      {shown.map((k) => <span key={k} className="pill">{ageGroupLabel(k)}</span>)}
-      {keys.length > 3 && <span className="pill muted">+{keys.length - 3}</span>}
+    <div className="age-chips" title={labels.join(', ')}>
+      {shown.map((l) => <span key={l} className="pill">{l}</span>)}
+      {labels.length > 3 && <span className="pill muted">+{labels.length - 3}</span>}
     </div>
   );
 }
@@ -328,7 +331,7 @@ export function ImportDrawer({ onClose, onImported }) {
       ) : <>
         <h4 className="form-section">1. Template</h4>
         <p className="hint">Fill in the client’s question template: tab “Questions”, 27 columns (A to AA), matched by their header names. Only rows with Status “Reviewed - ready to import” are imported; everything arrives as a draft.</p>
-        <p className="hint">MODE, QUIZ GROUP / TOPIC and AGE GROUPS are multi-select: put several values in one cell, separated by commas (for example “Satsang, Sanatan” or “All Age Groups”). One question can be in both modes; each quiz group must already exist and belong to one of the row’s modes. Sheets in the older layout still import as before.</p>
+        <p className="hint">MODE, QUIZ GROUP / TOPIC and AGE GROUPS are multi-select: put several values in one cell, separated by commas (for example “Satsang, Sanatan” or “All Age Groups”, which means all 8). One question can be in both modes; each quiz group must already exist and belong to one of the row’s modes. Sheets in the older layout still import as before.</p>
         <div className="row">
           <button type="button" className="btn-secondary btn-sm" onClick={() => template('xlsx')}><Icon name="download" size={14} />Template (.xlsx)</button>
           <button type="button" className="btn-secondary btn-sm" onClick={() => template('csv')}><Icon name="download" size={14} />Template (.csv)</button>

@@ -1,7 +1,7 @@
 // Helpers for the Question Bank pages (M3 chunk 3.1B; backend 3.1A /admin/questions, /admin/quiz-groups).
 // The backend is the authority on every rule; the checks here only help the admin before sending.
 
-import { AGE_GROUPS } from './ageGroups';
+import { AGE_GROUPS, currentAgeKeys, OLD_AGE_GROUPS, sortAgeKeys } from './ageGroups';
 
 export const MODES = [{ key: 'satsang', label: 'Satsang' }, { key: 'sanatan', label: 'Sanatan' }];
 export const TYPES = [
@@ -62,10 +62,12 @@ export const groupsOf = (q, all = []) => {
   if (objs.length) return objs;
   return groupIdsOf(q).map((id) => all.find((g) => Number(g.id) === id) || { id, name: { en: `#${id}`, gu: null } });
 };
-/** Every age-group key of a question, in age order: keys, labels ("Yuvaks/Yuvatis A") or { key } objects; `ageGroups`, else `ageGroup`. */
+/** Every age-group key of a question, in age order: keys, labels ("Yuvak/Yuvati A") or { key } objects; `ageGroups`, else `ageGroup`.
+ *  Old keys ("Kishors/Kishoris A"/"B") are kept, so the list can show them as "Kishor/Kishori (old)". */
 export const ageGroupsOf = (q) => {
   const raw = firstList(q?.ageGroups, q?.ageGroup).map((a) => (typeof a === 'object' ? a.key ?? a.ageGroup : a)).map(norm);
-  return AGE_GROUPS.filter((g) => raw.includes(norm(g.key)) || raw.includes(norm(g.label))).map((g) => g.key);
+  const known = [...AGE_GROUPS, ...Object.keys(OLD_AGE_GROUPS).map((key) => ({ key, label: key }))];
+  return sortAgeKeys(known.filter((g) => raw.includes(norm(g.key)) || raw.includes(norm(g.label))).map((g) => g.key));
 };
 
 /** A new question's form. One question can be in both modes and in several quiz groups. */
@@ -83,7 +85,7 @@ export function fromQuestion(q) {
     options = options.map((o, i) => ({ ...o, isCorrect: false, pos: pos[i] })).sort((a, b) => a.pos - b.pos).map(({ pos: _p, ...o }) => o);
   }
   return {
-    modes: modesOf(q), quizGroupIds: groupIdsOf(q), ageGroups: ageGroupsOf(q), difficulty: q.difficulty,
+    modes: modesOf(q), quizGroupIds: groupIdsOf(q), ageGroups: currentAgeKeys(ageGroupsOf(q)), difficulty: q.difficulty,
     type: q.type, useIn: q.useIn || 'both', textEn: q.text.en || '', textGu: q.text.gu || '',
     explanationEn: q.explanation.en || '', explanationGu: q.explanation.gu || '', options,
   };

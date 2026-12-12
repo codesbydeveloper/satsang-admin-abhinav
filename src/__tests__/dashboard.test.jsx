@@ -22,6 +22,7 @@ const DASH = {
   recentRegistrations: [
     { accountId: 10, profileId: 20, type: 'adult', username: 'radha_seva', ageGroup: 'Yuvak/Yuvatis A', createdAt: sqlUtc(2 * 60000) },
     { accountId: 9, profileId: 19, type: 'child', username: 'કૃષ્ણ_ભક્ત', ageGroup: 'Bals/Balikas B', createdAt: sqlUtc(30 * 60000) },
+    { accountId: 8, profileId: 18, type: 'adult', username: 'old_kishor', ageGroup: 'Kishors/Kishoris B', createdAt: sqlUtc(40 * 60000) },
     { accountId: 9, profileId: null, type: 'parent', username: null, ageGroup: null, createdAt: sqlUtc(60 * 60000) },
   ],
   recentAdminActivity: [
@@ -92,15 +93,18 @@ test('age groups: one consistent label per group in the chart, tooltip and recen
   await screen.findByRole('heading', { name: 'Users by age group' });
   const labels = [...document.querySelectorAll('.bar-label')].map((e) => e.textContent);
   expect(labels).toEqual(AGE_GROUPS.map((g) => g.label));
-  expect(labels).toContain('Yuvaks/Yuvatis A');
+  expect(labels).toContain('Yuvak/Yuvati A');
+  expect(labels).toContain('Kishor/Kishori');
   expect(labels).not.toContain('Yuvak/Yuvatis A');
-  await user.hover(screen.getByText('Yuvaks/Yuvatis A', { selector: '.bar-label' }));
-  expect(screen.getByRole('tooltip')).toHaveTextContent('Yuvaks/Yuvatis A');
-  expect(screen.getAllByText('Yuvaks/Yuvatis A', { selector: 'td' }).length).toBe(1);   // radha_seva in recent registrations
+  await user.hover(screen.getByText('Yuvak/Yuvati A', { selector: '.bar-label' }));
+  expect(screen.getByRole('tooltip')).toHaveTextContent('Yuvak/Yuvati A');
+  expect(screen.getAllByText('Yuvak/Yuvati A', { selector: 'td' }).length).toBe(1);   // radha_seva in recent registrations
+  expect(screen.getByText('Kishor/Kishori (old)', { selector: 'td' })).toBeInTheDocument();   // an old key is never shown raw
   expect(document.body).not.toHaveTextContent('Yuvak/Yuvatis');
+  expect(document.body).not.toHaveTextContent('Kishors/Kishoris');
 });
 
-test('charts: 9 age groups, 7/30 day toggle, mode (with not chosen) and language donuts', async () => {
+test('charts: 8 age groups, 7/30 day toggle, mode (with not chosen) and language donuts', async () => {
   asRole('full_admin'); const user = userEvent.setup(); mount();
   await screen.findByRole('heading', { name: 'Users by age group' });
   for (const g of AGE_GROUPS) expect(screen.getByText(g.label, { selector: '.bar-label' })).toBeInTheDocument();
@@ -116,7 +120,7 @@ test('charts: 9 age groups, 7/30 day toggle, mode (with not chosen) and language
 test('recent registrations (no email/DOB/phone) and admin activity with "what changed"', async () => {
   asRole('full_admin'); mount();
   const table = (await screen.findByRole('heading', { name: 'Recent registrations' })).closest('section');
-  expect(within(table).getAllByRole('link', { name: 'View' })).toHaveLength(3);
+  expect(within(table).getAllByRole('link', { name: 'View' })).toHaveLength(4);
   expect(within(table).getByText('Child profile')).toBeInTheDocument();
   expect(within(table).getByText('(parent account)')).toBeInTheDocument();
   expect(table.textContent).not.toMatch(/@|date of birth|dob|phone/i);

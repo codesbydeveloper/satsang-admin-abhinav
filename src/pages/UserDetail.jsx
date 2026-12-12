@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { adminApi } from '../api';
-import { AGE_GROUPS, ageGroupLabel } from '../ageGroups';
+import { AGE_GROUPS, ageGroupLabel, OLD_AGE_GROUPS } from '../ageGroups';
 import { useAuth } from '../auth';
 import { Err, fmt, fmtDate, Modal, TypePill, useAction, useToast, YesNo } from '../components/ui';
 import { SPARKS_NOTE, STUDENT_SPARKS, STUDENT_STATUS, StudentChip } from '../studentStatus';
@@ -28,6 +28,7 @@ function AgeGroupEditor({ profile, onSaved }) {
       <label>Change age group
         <select value={value} onChange={(e) => setValue(e.target.value)} aria-label="Age group override">
           <option value="">Automatic (from date of birth)</option>
+          {OLD_AGE_GROUPS[value] && <option value={value} disabled>{OLD_AGE_GROUPS[value]}</option>}
           {AGE_GROUPS.map((g) => <option key={g.key} value={g.key}>{g.label}</option>)}
         </select>
       </label>

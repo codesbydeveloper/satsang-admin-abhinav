@@ -220,7 +220,11 @@ describe('helpers', () => {
     // age groups: keys, labels, { key } objects, a comma string, or the older single ageGroup
     expect(ageGroupsOf({ ageGroups: ['Vadil', 'Shishu'] })).toEqual(['Shishu', 'Vadil']);
     expect(ageGroupsOf({ ageGroups: [{ key: 'Bals/Balikas A' }, { ageGroup: 'Vadil' }] })).toEqual(['Bals/Balikas A', 'Vadil']);
-    expect(ageGroupsOf({ ageGroups: 'Shishu, Yuvaks/Yuvatis A' })).toEqual(['Shishu', 'Yuvak/Yuvatis A']);
+    expect(ageGroupsOf({ ageGroups: 'Shishu, Yuvak/Yuvati A' })).toEqual(['Shishu', 'Yuvak/Yuvatis A']);
+    expect(ageGroupsOf({ ageGroups: 'Kishor/Kishori, Vadil' })).toEqual(['Kishors/Kishoris', 'Vadil']);
+    // old keys stay (shown as "(old)") in the list; the editor ticks the group that replaced them
+    expect(ageGroupsOf({ ageGroups: ['Vadil', 'Kishors/Kishoris B', 'Kishors/Kishoris A'] })).toEqual(['Kishors/Kishoris A', 'Kishors/Kishoris B', 'Vadil']);
+    expect(fromQuestion(question({ ageGroups: ['Kishors/Kishoris A', 'Kishors/Kishoris B', 'Shishu'] })).ageGroups).toEqual(['Shishu', 'Kishors/Kishoris']);
     expect(ageGroupsOf({ ageGroups: [], ageGroup: 'Vadil' })).toEqual(['Vadil']);
     expect(ageGroupsOf({})).toEqual([]);
     const f = fromQuestion(question({ modes: undefined, mode: 'satsang', quizGroups: undefined, quizGroup: null, quizGroupIds: [1, 2], ageGroups: 'Vadil' }));

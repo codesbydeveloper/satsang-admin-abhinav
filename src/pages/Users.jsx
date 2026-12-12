@@ -209,7 +209,7 @@ function UserRow({ r }) {
   const child = r.isChild || r.accountType === 'child';
   const dim = r.matched === false;   // shown only as the parent of a matching child
   const type = child ? 'child' : r.accountType;
-  const age = ageGroupLabel(r.ageGroupKey) || r.ageGroup;
+  const age = ageGroupLabel(r.ageGroupKey || r.ageGroup);
   const who = r.username || r.name || r.email;
   // A parent account is the family header: it has no profile (no username) of its own.
   const parentHead = !child && r.accountType === 'parent';

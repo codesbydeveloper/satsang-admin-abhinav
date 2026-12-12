@@ -1,6 +1,6 @@
 // Helpers for the Puzzles page (Milestone 3, Puzzles part 1; backend /admin/puzzles, docs/postman-puzzles.md).
 // The backend is the authority on every rule; the checks here only help the admin before sending.
-import { AGE_GROUPS } from './ageGroups';
+import { AGE_GROUPS, currentAgeKeys } from './ageGroups';
 
 export const PUZZLE_TYPES = [
   { key: 'word_search', label: 'Word Search' },
@@ -45,7 +45,7 @@ const blankRows = () => Array.from({ length: WORDS.min }, () => newRow());
 
 export const emptyPuzzle = () => ({ titleEn: '', titleGu: '', ageGroups: [], sortOrder: '', wordsEn: blankRows(), wordsGu: blankRows() });
 export const fromPuzzle = (p) => ({
-  titleEn: p.title.en || '', titleGu: p.title.gu || '', ageGroups: [...p.ageGroups], sortOrder: String(p.sortOrder),
+  titleEn: p.title.en || '', titleGu: p.title.gu || '', ageGroups: currentAgeKeys(p.ageGroups), sortOrder: String(p.sortOrder),
   wordsEn: p.content.wordsEn.map((w) => newRow(w)), wordsGu: p.content.wordsGu.map((w) => newRow(w)),
 });
 

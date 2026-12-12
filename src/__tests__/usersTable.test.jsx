@@ -16,7 +16,7 @@ const row = (o) => ({
   emailVerified: true, joined: '2026-11-20T10:00:00.000Z', createdAt: '2026-11-20T10:00:00.000Z', matched: true, ...o,
 });
 const ROWS = [
-  row({ accountId: 5, profileId: 9, name: 'Anil Shah', username: 'anil_a', country: 'IN', dob: '1996-03-04', ageGroup: 'Yuvaks/Yuvatis A', ageGroupKey: 'Yuvak/Yuvatis A', email: 'anil@x.org', studentStatus: 'verified' }),
+  row({ accountId: 5, profileId: 9, name: 'Anil Shah', username: 'anil_a', country: 'IN', dob: '1996-03-04', ageGroup: 'Yuvak/Yuvati A', ageGroupKey: 'Yuvak/Yuvatis A', email: 'anil@x.org', studentStatus: 'verified' }),
   row({ accountId: 7, profileId: null, accountType: 'parent', name: 'Priya Mehta', email: 'mom@x.org', matched: false }),
   row({ accountId: 7, parentAccountId: 7, profileId: 30, accountType: 'child', isChild: true, username: 'kid_a', country: 'GB', dob: '2014-10-24', ageGroup: 'Bals/Balikas C', ageGroupKey: 'Bals/Balikas C', email: 'mom@x.org', isParentEmail: true, studentStatus: 'pending_verification' }),
   row({ accountId: 7, parentAccountId: 7, profileId: 31, accountType: 'child', isChild: true, username: 'kid_b', country: 'GB', dob: '2017-10-24', ageGroup: 'Bals/Balikas B', ageGroupKey: 'Bals/Balikas B', email: 'mom@x.org', isParentEmail: true, studentStatus: 'interested' }),
@@ -60,7 +60,7 @@ test('each profile is its own row; children right under their parent, marked "â†
   expect(tr(5, 9).getByText('Adult')).toBeInTheDocument();
   expect(tr(5, 9).getByText('India')).toBeInTheDocument();
   expect(tr(5, 9).getByText(fmtDob('1996-03-04'))).toBeInTheDocument();
-  expect(tr(5, 9).getByText('Yuvaks/Yuvatis A')).toBeInTheDocument();
+  expect(tr(5, 9).getByText('Yuvak/Yuvati A')).toBeInTheDocument();
   expect(tr(5, 9).getByText('anil@x.org')).toBeInTheDocument();
   expect(tr(5, 9).queryByText('Parent email')).toBeNull();
   expect(tr(5, 9).getByText('Verified student')).toBeInTheDocument();
