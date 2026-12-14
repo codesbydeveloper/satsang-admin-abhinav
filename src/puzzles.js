@@ -1,10 +1,11 @@
-// Helpers for the Puzzles page (Milestone 3, Puzzles part 1; backend /admin/puzzles, docs/postman-puzzles.md).
+// Helpers for the Puzzles page (Milestone 3, Puzzles parts 1-2; backend /admin/puzzles, docs/postman-puzzles.md).
+// Word Search here; Guess the Difference in differences.js.
 // The backend is the authority on every rule; the checks here only help the admin before sending.
 import { AGE_GROUPS, currentAgeKeys } from './ageGroups';
 
 export const PUZZLE_TYPES = [
   { key: 'word_search', label: 'Word Search' },
-  { key: 'guess_difference', label: 'Guess the Difference', comingSoon: true },
+  { key: 'guess_difference', label: 'Guess the Difference' },
   { key: 'jigsaw', label: 'Jigsaw', comingSoon: true },
 ];
 export const PUZZLE_STATUSES = [{ key: 'draft', label: 'Draft', tone: 'muted' }, { key: 'published', label: 'Published', tone: 'ok' }];
@@ -23,7 +24,7 @@ export const isAllAges = (ageGroups) => AGE_GROUPS.every((g) => ageGroups.includ
 // ---------------------------------------------------------------- letters (the same rule as the backend's utils/puzzles.js)
 
 const segmenter = new Intl.Segmenter('gu', { granularity: 'grapheme' });
-const clean = (s) => (s || '').normalize('NFC').trim();
+export const clean = (s) => (s || '').normalize('NFC').trim();
 
 /** A word as grid letters, one per cell. A Gujarati conjunct or vowel sign stays in its letter (સ્વામી → સ્વા, મી). */
 export function lettersOf(word) {
@@ -55,17 +56,18 @@ const toWords = (rows) => filled(rows).map((r) => ({ word: clean(r.word), hint: 
 
 /** The form → the POST body (without the type). An empty sort order is left out: the server puts the puzzle last. */
 export function puzzleBody(f) {
-  const sort = String(f.sortOrder).trim();
-  return {
-    titleEn: clean(f.titleEn) || null, titleGu: clean(f.titleGu) || null, ageGroups: [...f.ageGroups],
-    ...(sort ? { sortOrder: Number(sort) } : {}),
-    content: { wordsEn: toWords(f.wordsEn), wordsGu: toWords(f.wordsGu) },
-  };
+  return { ...commonBody(f), content: { wordsEn: toWords(f.wordsEn), wordsGu: toWords(f.wordsGu) } };
 }
 
-/** Only the fields that changed; the content is always sent whole. */
-export function puzzlePatch(before, after) {
-  const a = puzzleBody(before); const b = puzzleBody(after);
+/** The fields every type shares, as the start of the POST / PATCH body. */
+export function commonBody(f) {
+  const sort = String(f.sortOrder).trim();
+  return { titleEn: clean(f.titleEn) || null, titleGu: clean(f.titleGu) || null, ageGroups: [...f.ageGroups], ...(sort ? { sortOrder: Number(sort) } : {}) };
+}
+
+/** Only the fields that changed; the content is always sent whole. `body` = the type's form → body. */
+export function puzzlePatch(before, after, body = puzzleBody) {
+  const a = body(before); const b = body(after);
   return Object.fromEntries([...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k])).map((k) => [k, b[k]]));
 }
 
@@ -87,21 +89,32 @@ export function wordErrors(rows, { name, script }) {
   return out;
 }
 
-/** What stops saving, even a draft: messages. `saved` = the puzzle exists (its sort order cannot be emptied). */
-export function saveProblems(f, saved = false) {
+/** The title and sort order checks every type shares (they stop even a draft). */
+export function commonSaveProblems(f, saved = false) {
   const out = [];
   if (!clean(f.titleEn) && !clean(f.titleGu)) out.push('Write the title (English or Gujarati)');
   const sort = String(f.sortOrder).trim();
   if (sort ? !/^\d+$/.test(sort) || Number(sort) > LIMITS.sortOrder : saved) out.push(`Sort order must be a whole number from 0 to ${LIMITS.sortOrder}`);
+  return out;
+}
+/** Both titles and an age group: what every type needs before publishing. */
+export function commonPublishProblems(f) {
+  const out = [];
+  for (const l of LANGS) if (!clean(f[l.title])) out.push(`Add the ${l.name} title`);
+  if (!f.ageGroups.length) out.push('Choose at least 1 age group');
+  return out;
+}
+
+/** What stops saving, even a draft: messages. `saved` = the puzzle exists (its sort order cannot be emptied). */
+export function saveProblems(f, saved = false) {
+  const out = commonSaveProblems(f, saved);
   for (const l of LANGS) for (const m of Object.values(wordErrors(f[l.list], l))) out.push(`${l.name}: ${m}`);
   return out;
 }
 
 /** What else stops publishing (a draft may still be incomplete): messages. */
 export function publishProblems(f) {
-  const out = [];
-  for (const l of LANGS) if (!clean(f[l.title])) out.push(`Add the ${l.name} title`);
-  if (!f.ageGroups.length) out.push('Choose at least 1 age group');
+  const out = commonPublishProblems(f);
   for (const l of LANGS) {
     const n = f[l.list].filter((r) => clean(r.word)).length;
     if (n < WORDS.min) out.push(`Add at least ${WORDS.min} ${l.name} words (now ${n})`);
@@ -121,7 +134,8 @@ export const dayLabel = (date) => new Date(`${date}T00:00:00Z`).toLocaleDateStri
 // ---------------------------------------------------------------- Sparks rules (the backend's appSettings.js PUZZLE_SETTINGS)
 
 export const PUZZLE_RULES = [
-  { key: 'minSecondsPerWord', label: 'Minimum seconds per word', min: 0, max: 60, hint: 'The fastest believable time: a puzzle finished faster earns no Sparks.' },
+  { key: 'minSecondsPerWord', label: 'Minimum seconds per word', min: 0, max: 60, hint: 'Word Search: the fastest believable time per word. A puzzle finished faster earns no Sparks.' },
+  { key: 'minSecondsPerDifference', label: 'Minimum seconds per difference', min: 0, max: 60, hint: 'Guess the Difference: the fastest believable time per difference. A puzzle finished faster earns no Sparks.' },
   { key: 'rewardsPerPuzzlePerDay', label: 'Rewards per puzzle per day', min: 1, max: 100, hint: 'How many times a player can earn Sparks from the same puzzle in one New York day.' },
   { key: 'featuredBonus', label: 'Featured bonus', min: 0, max: 10000, hint: 'Extra Sparks for the Featured Today puzzle.' },
 ];

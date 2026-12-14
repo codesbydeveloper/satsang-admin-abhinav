@@ -549,3 +549,27 @@ td.count-warn, .legend-box.count-warn { background:var(--warn-bg); color:var(--w
   .q-editor, .q-previews, .puzzle-rules { grid-template-columns:1fr; } .q-previews-wrap { position:static; }
   .q-filters { grid-template-columns:repeat(2,minmax(0,1fr)); } .age-picks { grid-template-columns:repeat(2,minmax(0,1fr)); }
 }
+
+/* Guess the Difference editor (Puzzles part 2): pictures A and B side by side, stacked on small screens */
+.gd-pickers, .gd-board { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; align-items:start; }
+.gd-picker img { max-height:180px; margin-top:6px; }
+.gd-editor .missing { color:var(--err); font-style:italic; font-weight:500; }
+.gd-bar { display:flex; flex-wrap:wrap; align-items:center; gap:12px; margin-bottom:6px; }
+.gd-picture { margin:0; } .gd-picture figcaption { font-weight:700; font-size:13px; margin-bottom:4px; }
+.gd-frame { position:relative; border:1px solid var(--line); border-radius:var(--radius-sm); overflow:hidden; background:var(--bg); }
+.gd-frame img { display:block; width:100%; height:auto; user-select:none; -webkit-user-drag:none; }
+.gd-frame svg { position:absolute; inset:0; width:100%; height:100%; touch-action:none; cursor:pointer; }
+.gd-frame svg.can-add { cursor:crosshair; }
+.gd-circle { cursor:grab; } .gd-circle:active { cursor:grabbing; }
+.gd-circle circle { fill:rgba(255,255,255,.18); stroke:var(--brand); stroke-width:2.5; }
+.gd-circle text { fill:#fff; stroke:#000; stroke-width:.6; paint-order:stroke; font-weight:800; pointer-events:none; }
+.gd-circle.selected circle { stroke-width:4; stroke-dasharray:6 3; }
+.gd-circle.found circle { stroke:var(--ok); fill:rgba(40,160,80,.22); }
+.gd-circle.bad circle { stroke:var(--err); }
+.gd-miss { fill:var(--err); font-weight:800; pointer-events:none; }
+.gd-list { list-style:none; padding:0; margin:14px 0 0; display:flex; flex-direction:column; gap:6px; }
+.gd-list li { display:flex; flex-wrap:wrap; align-items:center; gap:12px; padding:6px 10px; border:1px solid var(--line); border-radius:var(--radius-sm); }
+.gd-list li.selected { border-color:var(--brand); background:var(--brand-soft); }
+.gd-num { width:28px; height:28px; padding:0; border-radius:50%; font-weight:800; justify-content:center; }
+.gd-size { display:flex; align-items:center; gap:8px; margin:0; width:auto; flex:1; min-width:200px; } .gd-size input { flex:1; }
+@media (max-width: 900px) { .gd-pickers, .gd-board { grid-template-columns:1fr; } }

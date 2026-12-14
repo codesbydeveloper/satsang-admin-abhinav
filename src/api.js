@@ -191,7 +191,7 @@ export const adminApi = {
   adjustSparks: (profileId, { amount, reason, transactionId }) => api(`/admin/profiles/${profileId}/sparks/adjust`, { method: 'POST', body: { amount, reason, transactionId } }),
   // Reward per activity and age group: { activities, ageGroups: [{ key, label }], rewards: [{ activity, ageGroup, sparks, defaultSparks, isDefault, … }], note }.
   sparksConfig: () => api('/admin/sparks/config'),
-  // Partial update: { rewards?: [{ activity, ageGroup, sparks }] (never empty), puzzleRules?: { minSecondsPerWord?, rewardsPerPuzzlePerDay?, featuredBonus? } }.
+  // Partial update: { rewards?: [{ activity, ageGroup, sparks }] (never empty), puzzleRules?: { minSecondsPerWord?, minSecondsPerDifference?, rewardsPerPuzzlePerDay?, featuredBonus? } }.
   // Audited sparks.config_changed. Returns { changed: [{ activity, ageGroup, from, to }], puzzleRulesChanged: [{ rule, from, to }], …config }.
   saveSparksConfig: (b) => api('/admin/sparks/config', { method: 'PUT', body: b }),
   // Home tab (M2 chunk 2.3C; backend 2.3A). News: Full Admin + Content Editor; everything else Full Admin only.
@@ -304,6 +304,11 @@ export const adminApi = {
   // action: 'publish' | 'unpublish'. 409 STATUS_CONFLICT when already there; publish 400 PUZZLE_NOT_PUBLISHABLE. → { puzzle }
   puzzleStatus: (id, action) => api(`/admin/puzzles/${id}/${action}`, { method: 'POST' }),
   deletePuzzle: (id) => api(`/admin/puzzles/${id}`, { method: 'DELETE' }),   // Full Admin; 409 PUZZLE_PUBLISHED
+  // Guess the Difference (M3 Puzzles part 2): side 'a' (the original) | 'b' (with the differences). PUT multipart "file"
+  // (PNG / JPEG ≤ 5 MB, ≤ 4096 px a side); a published puzzle must stay publishable (same shape). Both → { puzzle } with
+  // content.imageA / imageB = { url, version, width, height, fileName, … }. DELETE 404 IMAGE_NOT_FOUND. Audited puzzle.image_*.
+  uploadPuzzleImage: (id, side, file, opts = {}) => upload(`/admin/puzzles/${id}/images/${side}`, { method: 'PUT', file, ...opts }),
+  deletePuzzleImage: (id, side) => api(`/admin/puzzles/${id}/images/${side}`, { method: 'DELETE' }),
   // New York days, today and later: { today, featured: [{ date, puzzle: { id, type, title, status } }] }
   featuredPuzzles: () => api('/admin/puzzles/featured'),
   setFeaturedPuzzle: (date, puzzleId) => api(`/admin/puzzles/featured/${date}`, { method: 'PUT', body: { puzzleId } }),   // 400 DATE_IN_PAST, 409 PUZZLE_NOT_PUBLISHED

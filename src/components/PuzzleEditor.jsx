@@ -8,14 +8,31 @@ import {
   emptyPuzzle, fromPuzzle, LANGS, lettersOf, LIMITS, newRow, publishProblems, puzzleBody, puzzleName, puzzlePatch, puzzleStatus,
   saveProblems, wordErrors, WORDS,
 } from '../puzzles';
+import { differenceBody, differencePublishProblems, differenceSaveProblems, emptyDifferencePuzzle, fromDifferencePuzzle } from '../differences';
+import { DifferencesBoard, PicturePickers } from './DifferencesEditor';
 
-// Create / edit one Word Search in a side panel. A draft may be incomplete; publishing, and saving a published puzzle, needs
-// both titles, an age group and at least 5 words per language. Props: puzzle (backend view) or null for a new one;
+// What differs per puzzle type. saveProblems(form, saved, puzzle) stops even a draft; publishProblems(form, puzzle) stops publishing.
+const KINDS = {
+  word_search: {
+    label: 'Word Search', empty: emptyPuzzle, from: fromPuzzle, body: puzzleBody,
+    saveProblems: (f, saved) => saveProblems(f, saved), publishProblems: (f) => publishProblems(f),
+  },
+  guess_difference: {
+    label: 'Guess the Difference', empty: emptyDifferencePuzzle, from: fromDifferencePuzzle, body: differenceBody,
+    saveProblems: (f, saved, p) => differenceSaveProblems(f, saved, p?.content), publishProblems: (f, p) => differencePublishProblems(f, p?.content),
+  },
+};
+export const kindLabel = (type) => KINDS[type]?.label || type;
+
+// Create / edit one puzzle in a side panel. A draft may be incomplete; publishing, and saving a published puzzle, needs both
+// titles, an age group and the type's own content (Word Search: 5+ words per language; Guess the Difference: both pictures
+// of the same shape and 3-10 differences). Props: type (for a new one), puzzle (backend view) or null for a new one;
 // onChanged(message) after any save so the list reloads; onClose.
-export default function PuzzleEditor({ puzzle: start, onChanged, onClose }) {
+export default function PuzzleEditor({ type = 'word_search', puzzle: start, onChanged, onClose }) {
   const { isFull } = useAuth();
+  const kind = KINDS[start?.type || type];
   const [puzzle, setPuzzle] = useState(start);
-  const [initial, setInitial] = useState(() => (start ? fromPuzzle(start) : emptyPuzzle()));
+  const [initial, setInitial] = useState(() => (start ? kind.from(start) : kind.empty()));
   const [form, setForm] = useState(initial);
   const [problems, setProblems] = useState([]);    // from the last Save / Publish click
   const [notice, setNotice] = useState(null);
@@ -23,24 +40,27 @@ export default function PuzzleEditor({ puzzle: start, onChanged, onClose }) {
   const { busy, error, run } = useAction();
 
   const published = puzzle?.status === 'published';
-  const patch = puzzle ? puzzlePatch(initial, form) : null;
+  const patch = puzzle ? puzzlePatch(initial, form, kind.body) : null;
   const dirty = !puzzle || Object.keys(patch).length > 0;
   const status = puzzleStatus(puzzle?.status || 'draft');
-  const blockers = [...saveProblems(form, !!puzzle), ...publishProblems(form)];
+  const draftProblems = kind.saveProblems(form, !!puzzle, puzzle);
+  const blockers = [...draftProblems, ...kind.publishProblems(form, puzzle)];
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
 
   const adopt = (p, message) => {
-    const f = fromPuzzle(p);
+    const f = kind.from(p);
     setPuzzle(p); setInitial(f); setForm(f);
     setNotice(message); onChanged?.(message);
   };
+  // A picture was uploaded or removed: the saved puzzle changes, the unsaved edits stay.
+  const pictureChanged = (p, message) => { setPuzzle(p); setNotice(message); setProblems([]); onChanged?.(message); };
   const persist = async () => {
-    if (!puzzle) return (await adminApi.createPuzzle({ type: 'word_search', ...puzzleBody(form) })).puzzle;
+    if (!puzzle) return (await adminApi.createPuzzle({ type: start?.type || type, ...kind.body(form) })).puzzle;
     if (!dirty) return puzzle;
     return (await adminApi.updatePuzzle(puzzle.id, patch)).puzzle;
   };
   const guard = (complete) => {
-    const list = complete ? blockers : saveProblems(form, !!puzzle);
+    const list = complete ? blockers : draftProblems;
     setProblems(list); setNotice(null);
     return list.length === 0;
   };
@@ -61,6 +81,26 @@ export default function PuzzleEditor({ puzzle: start, onChanged, onClose }) {
     adopt((await adminApi.puzzleStatus(puzzle.id, 'unpublish')).puzzle, 'Moved back to draft');
   });
 
+  const common = (
+    <>
+      <h4 className="form-section">Puzzle</h4>
+      <div className="form-grid">
+        <label>Title (English)<input value={form.titleEn} onChange={set('titleEn')} maxLength={LIMITS.title} /></label>
+        <label>Title (Gujarati)<input lang="gu" value={form.titleGu} onChange={set('titleGu')} maxLength={LIMITS.title} /></label>
+        <label>Sort order<input inputMode="numeric" value={form.sortOrder} onChange={set('sortOrder')} placeholder={puzzle ? undefined : 'Last'} /></label>
+      </div>
+      <AgePicker value={form.ageGroups} onChange={(ageGroups) => setForm({ ...form, ageGroups })} />
+    </>
+  );
+  const blocking = (
+    <>
+      <h4 className="form-section">What still blocks publishing</h4>
+      {blockers.length === 0
+        ? <p className="notice success"><Icon name="check" size={16} />Nothing: this puzzle can be published.</p>
+        : <ul className="problem-list" aria-label="What still blocks publishing">{blockers.map((m, i) => <li key={i}>{m}</li>)}</ul>}
+    </>
+  );
+
   const footer = (
     <div className="q-foot">
       <div className="row">
@@ -75,7 +115,7 @@ export default function PuzzleEditor({ puzzle: start, onChanged, onClose }) {
   );
 
   return (
-    <Drawer wide title={puzzle ? `Word Search #${puzzle.id}` : 'New Word Search'} onClose={() => { if (!busy) onClose(); }} footer={footer}>
+    <Drawer wide title={puzzle ? `${kind.label} #${puzzle.id}` : `New ${kind.label}`} onClose={() => { if (!busy) onClose(); }} footer={footer}>
       <div className="q-status">
         <span className={`pill ${status.tone}`}>{status.label}</span>
         {puzzle?.sample && <span className="pill info">Sample</span>}
@@ -86,29 +126,31 @@ export default function PuzzleEditor({ puzzle: start, onChanged, onClose }) {
       {Array.isArray(error?.details) && <ul className="problem-list" aria-label="Problems from the server">{error.details.map((d, i) => <li key={i}>{d.message}</li>)}</ul>}
       {problems.length > 0 && <ul className="problem-list" role="alert">{problems.map((m, i) => <li key={i}>{m}</li>)}</ul>}
 
-      <div className="q-editor">
-        <div className="q-form">
-          <h4 className="form-section">Puzzle</h4>
-          <div className="form-grid">
-            <label>Title (English)<input value={form.titleEn} onChange={set('titleEn')} maxLength={LIMITS.title} /></label>
-            <label>Title (Gujarati)<input lang="gu" value={form.titleGu} onChange={set('titleGu')} maxLength={LIMITS.title} /></label>
-            <label>Sort order<input inputMode="numeric" value={form.sortOrder} onChange={set('sortOrder')} placeholder={puzzle ? undefined : 'Last'} /></label>
+      {kind === KINDS.word_search ? (
+        <div className="q-editor">
+          <div className="q-form">
+            {common}
+            {LANGS.map((l) => <WordList key={l.lang} l={l} rows={form[l.list]} onChange={(rows) => setForm({ ...form, [l.list]: rows })} />)}
+            {blocking}
           </div>
-          <AgePicker value={form.ageGroups} onChange={(ageGroups) => setForm({ ...form, ageGroups })} />
-          {LANGS.map((l) => <WordList key={l.lang} l={l} rows={form[l.list]} onChange={(rows) => setForm({ ...form, [l.list]: rows })} />)}
 
-          <h4 className="form-section">What still blocks publishing</h4>
-          {blockers.length === 0
-            ? <p className="notice success"><Icon name="check" size={16} />Nothing: this puzzle can be published.</p>
-            : <ul className="problem-list" aria-label="What still blocks publishing">{blockers.map((m, i) => <li key={i}>{m}</li>)}</ul>}
+          <div className="q-previews-wrap">
+            <h4 className="form-section">Preview of the words</h4>
+            <div className="q-previews">{LANGS.map((l) => <WordPreview key={l.lang} l={l} form={form} />)}</div>
+            <p className="hint">Each box is one square of the grid. The app places the words.</p>
+          </div>
         </div>
-
-        <div className="q-previews-wrap">
-          <h4 className="form-section">Preview of the words</h4>
-          <div className="q-previews">{LANGS.map((l) => <WordPreview key={l.lang} l={l} form={form} />)}</div>
-          <p className="hint">Each box is one square of the grid. The app places the words.</p>
+      ) : (
+        <div className="gd-editor">
+          {common}
+          <h4 className="form-section">Pictures</h4>
+          <PicturePickers puzzle={puzzle} disabled={busy} onUploaded={pictureChanged} />
+          <h4 className="form-section">Differences</h4>
+          <DifferencesBoard imageA={puzzle?.content?.imageA} imageB={puzzle?.content?.imageB} differences={form.differences} disabled={busy}
+            onChange={(differences) => setForm({ ...form, differences })} />
+          {blocking}
         </div>
-      </div>
+      )}
 
       {confirmDelete && <DeletePuzzle puzzle={puzzle} onClose={() => setConfirmDelete(false)}
         onDone={(msg) => { setConfirmDelete(false); onChanged?.(msg); onClose(); }} />}
