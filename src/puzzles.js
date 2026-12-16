@@ -2,6 +2,7 @@
 // Word Search here; Guess the Difference in differences.js.
 // The backend is the authority on every rule; the checks here only help the admin before sending.
 import { AGE_GROUPS, currentAgeKeys } from './ageGroups';
+import { DIFFICULTIES } from './questions';
 
 export const PUZZLE_TYPES = [
   { key: 'word_search', label: 'Word Search' },
@@ -10,6 +11,11 @@ export const PUZZLE_TYPES = [
 ];
 export const PUZZLE_STATUSES = [{ key: 'draft', label: 'Draft', tone: 'muted' }, { key: 'published', label: 'Published', tone: 'ok' }];
 export const puzzleStatus = (key) => PUZZLE_STATUSES.find((s) => s.key === key) || { key, label: key, tone: 'muted' };
+// The same three levels as the questions, with their badge colour. The backend's default is medium.
+const DIFFICULTY_TONES = { easy: 'ok', medium: 'amber', hard: 'err' };
+export const PUZZLE_DIFFICULTIES = DIFFICULTIES.map((d) => ({ ...d, tone: DIFFICULTY_TONES[d.key] }));
+export const DEFAULT_DIFFICULTY = 'medium';
+export const puzzleDifficulty = (key = DEFAULT_DIFFICULTY) => PUZZLE_DIFFICULTIES.find((d) => d.key === key) || { key, label: key, tone: 'muted' };
 export const LIMITS = { title: 100, word: 60, hint: 200, sortOrder: 10000 };
 export const WORDS = { min: 5, max: 20 };      // per language
 export const LETTERS = { min: 2, max: 12 };    // per word
@@ -44,9 +50,15 @@ let seq = 0;
 export const newRow = (w = {}) => ({ key: `w${++seq}`, word: w.word || '', hint: w.hint || '' });
 const blankRows = () => Array.from({ length: WORDS.min }, () => newRow());
 
-export const emptyPuzzle = () => ({ titleEn: '', titleGu: '', ageGroups: [], sortOrder: '', wordsEn: blankRows(), wordsGu: blankRows() });
+/** The fields every type shares: a new puzzle's, and a saved one's (backend view → form). */
+export const emptyCommon = () => ({ titleEn: '', titleGu: '', difficulty: DEFAULT_DIFFICULTY, ageGroups: [], sortOrder: '' });
+export const fromCommon = (p) => ({
+  titleEn: p.title.en || '', titleGu: p.title.gu || '', difficulty: p.difficulty || DEFAULT_DIFFICULTY,
+  ageGroups: currentAgeKeys(p.ageGroups), sortOrder: String(p.sortOrder),
+});
+export const emptyPuzzle = () => ({ ...emptyCommon(), wordsEn: blankRows(), wordsGu: blankRows() });
 export const fromPuzzle = (p) => ({
-  titleEn: p.title.en || '', titleGu: p.title.gu || '', ageGroups: currentAgeKeys(p.ageGroups), sortOrder: String(p.sortOrder),
+  ...fromCommon(p),
   wordsEn: p.content.wordsEn.map((w) => newRow(w)), wordsGu: p.content.wordsGu.map((w) => newRow(w)),
 });
 
@@ -62,7 +74,7 @@ export function puzzleBody(f) {
 /** The fields every type shares, as the start of the POST / PATCH body. */
 export function commonBody(f) {
   const sort = String(f.sortOrder).trim();
-  return { titleEn: clean(f.titleEn) || null, titleGu: clean(f.titleGu) || null, ageGroups: [...f.ageGroups], ...(sort ? { sortOrder: Number(sort) } : {}) };
+  return { titleEn: clean(f.titleEn) || null, titleGu: clean(f.titleGu) || null, difficulty: f.difficulty, ageGroups: [...f.ageGroups], ...(sort ? { sortOrder: Number(sort) } : {}) };
 }
 
 /** Only the fields that changed; the content is always sent whole. `body` = the type's form → body. */

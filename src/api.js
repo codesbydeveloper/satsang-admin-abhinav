@@ -296,8 +296,8 @@ export const adminApi = {
   reorderQuizGroups: (mode, ids) => api('/admin/quiz-groups/order', { method: 'PUT', body: { mode, ids } }),   // every id of the mode once
   deleteQuizGroup: (id) => api(`/admin/quiz-groups/${id}`, { method: 'DELETE' }),   // Full Admin; 409 QUIZ_GROUP_IN_USE
   // Puzzles (M3 Puzzles part 1). Full Admin + Content Editor; deleting is Full Admin only. Audited puzzle.*.
-  // List: { puzzles: [{ id, type, title: { en, gu }, status draft|published, ageGroups, sortOrder, content: { wordsEn, wordsGu: [{ word, hint }] },
-  //   sample, publishProblems, … }], page, pageSize, total }. Filters: type, status, ageGroup, search, page, pageSize ≤ 100.
+  // List: { puzzles: [{ id, type, title: { en, gu }, status draft|published, difficulty easy|medium|hard, ageGroups, sortOrder, content: { wordsEn, wordsGu: [{ word, hint }] },
+  //   sample, publishProblems, … }], page, pageSize, total }. Filters: type, status, difficulty, ageGroup, search, page, pageSize ≤ 100.
   puzzles: (params) => api('/admin/puzzles', { params }),
   createPuzzle: (b) => api('/admin/puzzles', { method: 'POST', body: b }),   // always a draft → { puzzle }
   updatePuzzle: (id, b) => api(`/admin/puzzles/${id}`, { method: 'PATCH', body: b }),   // content is replaced as a whole → { puzzle }

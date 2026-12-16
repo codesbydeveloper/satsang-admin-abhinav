@@ -5,7 +5,7 @@ import { Drawer, Err, Modal, useAction } from './ui';
 import { Icon } from './icons';
 import { AgePicker } from './QuestionEditor';
 import {
-  emptyPuzzle, fromPuzzle, LANGS, lettersOf, LIMITS, newRow, publishProblems, puzzleBody, puzzleName, puzzlePatch, puzzleStatus,
+  emptyPuzzle, fromPuzzle, LANGS, lettersOf, LIMITS, newRow, publishProblems, PUZZLE_DIFFICULTIES, puzzleBody, puzzleName, puzzlePatch, puzzleStatus,
   saveProblems, wordErrors, WORDS,
 } from '../puzzles';
 import { differenceBody, differencePublishProblems, differenceSaveProblems, emptyDifferencePuzzle, fromDifferencePuzzle } from '../differences';
@@ -87,6 +87,11 @@ export default function PuzzleEditor({ type = 'word_search', puzzle: start, onCh
       <div className="form-grid">
         <label>Title (English)<input value={form.titleEn} onChange={set('titleEn')} maxLength={LIMITS.title} /></label>
         <label>Title (Gujarati)<input lang="gu" value={form.titleGu} onChange={set('titleGu')} maxLength={LIMITS.title} /></label>
+        <label>Difficulty
+          <select value={form.difficulty} onChange={set('difficulty')}>
+            {PUZZLE_DIFFICULTIES.map((d) => <option key={d.key} value={d.key}>{d.label}</option>)}
+          </select>
+        </label>
         <label>Sort order<input inputMode="numeric" value={form.sortOrder} onChange={set('sortOrder')} placeholder={puzzle ? undefined : 'Last'} /></label>
       </div>
       <AgePicker value={form.ageGroups} onChange={(ageGroups) => setForm({ ...form, ageGroups })} />

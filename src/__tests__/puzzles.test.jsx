@@ -15,7 +15,7 @@ const EN = ['Diwali', 'Holi', 'Navratri', 'Janmashtami', 'Uttarayan'];
 const GU = ['દિવાળી', 'હોળી', 'નવરાત્રી', 'જન્માષ્ટમી', 'ઉત્તરાયણ'];
 const words = (list) => list.map((word) => ({ word, hint: null }));
 const puzzle = (o = {}) => ({
-  id: 1, type: 'word_search', title: { en: 'Festivals', gu: 'તહેવારો' }, status: 'published', ageGroups: ALL, sortOrder: 1,
+  id: 1, type: 'word_search', title: { en: 'Festivals', gu: 'તહેવારો' }, status: 'published', difficulty: 'medium', ageGroups: ALL, sortOrder: 1,
   content: { wordsEn: words(EN), wordsGu: words(GU) }, sample: false, publishProblems: [], ...o,
 });
 const CONFIG = {
@@ -34,8 +34,8 @@ beforeEach(() => {
   role = 'content_editor';
   puzzles = [
     puzzle(),
-    puzzle({ id: 2, title: { en: 'Avatars', gu: 'અવતારો' }, ageGroups: ['Shishu'], sortOrder: 2 }),
-    puzzle({ id: 3, title: { en: 'Mandir', gu: 'મંદિર' }, status: 'draft', sortOrder: 3 }),
+    puzzle({ id: 2, title: { en: 'Avatars', gu: 'અવતારો' }, difficulty: 'easy', ageGroups: ['Shishu'], sortOrder: 2 }),
+    puzzle({ id: 3, title: { en: 'Mandir', gu: 'મંદિર' }, status: 'draft', difficulty: 'hard', sortOrder: 3 }),
     // Publishable for the backend (3 words, one language), not for the panel.
     puzzle({ id: 4, title: { en: 'Short', gu: 'ટૂંકું' }, status: 'draft', sortOrder: 4, content: { wordsEn: words(EN.slice(0, 3)), wordsGu: [] } }),
   ];
@@ -61,11 +61,12 @@ beforeEach(() => {
     if (mm && m === 'DELETE') { delete featured[mm[1]]; return json(200, { cleared: true, date: mm[1] }); }
     if (path === '/admin/puzzles' && m === 'GET') {
       const status = u.searchParams.get('status');
-      const list = puzzles.filter((p) => !status || p.status === status);
+      const difficulty = u.searchParams.get('difficulty');
+      const list = puzzles.filter((p) => (!status || p.status === status) && (!difficulty || p.difficulty === difficulty));
       return json(200, { puzzles: list, page: 1, pageSize: 25, total: list.length });
     }
     if (path === '/admin/puzzles' && m === 'POST') {
-      const p = puzzle({ id: 9, status: 'draft', title: { en: body.titleEn, gu: body.titleGu }, ageGroups: body.ageGroups, sortOrder: body.sortOrder ?? 5, content: body.content });
+      const p = puzzle({ id: 9, status: 'draft', title: { en: body.titleEn, gu: body.titleGu }, difficulty: body.difficulty, ageGroups: body.ageGroups, sortOrder: body.sortOrder ?? 5, content: body.content });
       puzzles.push(p); return json(201, { puzzle: p });
     }
     mm = /^\/admin\/puzzles\/(\d+)(?:\/(publish|unpublish))?$/.exec(path);
@@ -74,6 +75,7 @@ beforeEach(() => {
       if (m === 'DELETE') { puzzles = puzzles.filter((x) => x !== p); return json(200, { deleted: true, id: p.id }); }
       if (mm[2]) p.status = mm[2] === 'publish' ? 'published' : 'draft';
       if (m === 'PATCH' && body.content) p.content = body.content;
+      if (m === 'PATCH' && body.difficulty) p.difficulty = body.difficulty;
       return json(200, { puzzle: { ...p } });
     }
     return json(404, { error: { code: 'NOT_FOUND', message: `unmocked ${m} ${path}` } });
@@ -149,6 +151,32 @@ describe('list', () => {
     expect(global.fetch.mock.calls).toHaveLength(before);
   });
 
+  test('a coloured difficulty badge per row, and the note about the order', async () => {
+    mount();
+    for (const [name, label, tone] of [['Avatars', 'Easy', 'ok'], ['Festivals', 'Medium', 'amber'], ['Mandir', 'Hard', 'err']]) {
+      expect(within(await rowOf(name)).getByText(label)).toHaveClass('pill', tone);
+    }
+    expect(screen.getByText('The app shows puzzles in a mixed order every day; sort order only affects this list.')).toBeInTheDocument();
+  });
+
+  test('the difficulty filter asks the server, together with the status', async () => {
+    mount(); const user = userEvent.setup();
+    const lastQuery = () => new URL(calls(/\/admin\/puzzles\?/).at(-1)[0]).searchParams;
+    await rowOf('Avatars');
+    expect(lastQuery().has('difficulty')).toBe(false);
+    await user.selectOptions(screen.getByLabelText('Difficulty'), 'hard');
+    await waitFor(() => expect(screen.queryByText('Avatars')).toBeNull());
+    expect(screen.getByText('Mandir')).toBeInTheDocument();
+    expect(lastQuery().get('difficulty')).toBe('hard');
+    await user.click(within(screen.getByRole('group', { name: 'Status' })).getByRole('button', { name: 'Published' }));
+    expect(await screen.findByText('No puzzles match these filters.')).toBeInTheDocument();
+    expect(lastQuery().get('difficulty')).toBe('hard');
+    expect(lastQuery().get('status')).toBe('published');
+    await user.selectOptions(screen.getByLabelText('Difficulty'), '');
+    expect(await screen.findByText('Avatars')).toBeInTheDocument();
+    expect(lastQuery().has('difficulty')).toBe(false);
+  });
+
   test('publish and unpublish; a puzzle with too few words cannot be published', async () => {
     mount(); const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: 'Publish Mandir' }));
@@ -196,8 +224,33 @@ describe('editor', () => {
     expect(within(d.getByRole('region', { name: 'English preview' })).getByText('Ganga')).toBeInTheDocument();
     await user.click(d.getByRole('button', { name: 'Save draft' }));
     await waitFor(() => expect(calls(/\/admin\/puzzles$/, 'POST')).toHaveLength(1));
-    expect(bodyOf(/\/admin\/puzzles$/, 'POST')).toEqual({ type: 'word_search', titleEn: 'Rivers', titleGu: null, ageGroups: [],
+    expect(bodyOf(/\/admin\/puzzles$/, 'POST')).toEqual({ type: 'word_search', titleEn: 'Rivers', titleGu: null, difficulty: 'medium', ageGroups: [],
       content: { wordsEn: [{ word: 'Ganga', hint: 'Holy river' }], wordsGu: [] } });
+  });
+
+  test('difficulty: Medium for a new puzzle, and the chosen one is saved', async () => {
+    mount(); const { user, d } = await openNew();
+    const select = d.getByLabelText('Difficulty');
+    expect(select).toHaveValue('medium');
+    expect(within(select).getAllByRole('option').map((o) => o.textContent)).toEqual(['Easy', 'Medium', 'Hard']);
+    await user.type(d.getByLabelText('Title (English)'), 'Rivers');
+    await user.selectOptions(select, 'hard');
+    await user.click(d.getByRole('button', { name: 'Save draft' }));
+    await waitFor(() => expect(calls(/\/admin\/puzzles$/, 'POST')).toHaveLength(1));
+    expect(bodyOf(/\/admin\/puzzles$/, 'POST')).toMatchObject({ type: 'word_search', difficulty: 'hard' });
+  });
+
+  test('difficulty of a saved puzzle: shown, changed on its own, and the badge follows', async () => {
+    mount(); const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Edit Avatars' }));
+    const d = within(screen.getByRole('dialog'));
+    expect(d.getByLabelText('Difficulty')).toHaveValue('easy');
+    await user.selectOptions(d.getByLabelText('Difficulty'), 'hard');
+    await user.click(d.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(calls(/./, 'PATCH')).toHaveLength(1));
+    expect(bodyOf(/\/admin\/puzzles\/2$/, 'PATCH')).toEqual({ difficulty: 'hard' });
+    const row = screen.getByRole('button', { name: 'Edit Avatars' }).closest('tr');
+    expect(await within(row).findByText('Hard')).toHaveClass('pill', 'err');
   });
 
   test('a space or a duplicate shows at the word and blocks even a draft', async () => {

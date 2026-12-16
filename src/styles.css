@@ -3,7 +3,7 @@
   color-scheme: light;
   --bg:#f6f5f2; --surface:#ffffff; --surface-2:#faf9f6; --fg:#1d1c1a; --fg-2:#4a4843; --muted:#78756d; --line:#e8e5de; --line-strong:#d9d5cc;
   --brand:#c2410c; --brand-hover:#9a3412; --brand-fg:#ffffff; --brand-soft:#fff1e7; --brand-ink:#b4400d; --ring:rgba(194,65,12,.28);
-  --ok:#15803d; --ok-soft:#e9f7ee; --ok-fg:#ffffff; --err:#b91c1c; --err-soft:#fdecec; --warn:#c2410c; --warn-bg:#fff4ec; --info:#1d4ed8; --info-soft:#eaf0fe;
+  --ok:#15803d; --ok-soft:#e9f7ee; --ok-fg:#ffffff; --err:#b91c1c; --err-soft:#fdecec; --warn:#c2410c; --warn-bg:#fff4ec; --amber:#92400e; --amber-soft:#fef3c7; --info:#1d4ed8; --info-soft:#eaf0fe;
   --shadow:0 1px 2px rgba(28,25,23,.05), 0 1px 3px rgba(28,25,23,.06); --shadow-lg:0 12px 32px rgba(28,25,23,.12);
   --radius:12px; --radius-sm:8px;
   --series-1:#2a78d6; --series-2:#eb6834; --series-none:#9a9890; --grid:#ebe9e3; --axis:#cfccc3; --skel:#eeece6;
@@ -15,7 +15,7 @@
     color-scheme: dark;
     --bg:#0e1014; --surface:#161920; --surface-2:#1b1f27; --fg:#eceef1; --fg-2:#c4c8cf; --muted:#8f96a3; --line:#252a33; --line-strong:#323844;
     --brand:#f97316; --brand-hover:#fb8a3c; --brand-fg:#1f0d00; --brand-soft:rgba(249,115,22,.13); --brand-ink:#fb923c; --ring:rgba(249,115,22,.35);
-    --ok:#4ade80; --ok-soft:rgba(74,222,128,.12); --ok-fg:#052e16; --err:#f87171; --err-soft:rgba(248,113,113,.12); --warn:#fb923c; --warn-bg:rgba(251,146,60,.1); --info:#93b4fd; --info-soft:rgba(147,180,253,.12);
+    --ok:#4ade80; --ok-soft:rgba(74,222,128,.12); --ok-fg:#052e16; --err:#f87171; --err-soft:rgba(248,113,113,.12); --warn:#fb923c; --warn-bg:rgba(251,146,60,.1); --amber:#fcd34d; --amber-soft:rgba(252,211,77,.12); --info:#93b4fd; --info-soft:rgba(147,180,253,.12);
     --shadow:0 1px 2px rgba(0,0,0,.4); --shadow-lg:0 16px 40px rgba(0,0,0,.5);
     --series-1:#3987e5; --series-2:#d95926; --grid:#232831; --axis:#353b47; --skel:#1f232b;
   }
@@ -112,6 +112,7 @@ label.check { align-items:flex-start; margin:4px 0 16px; font-weight:500; color:
 .pill.ok { background:var(--ok-soft); color:var(--ok); } .pill.err { background:var(--err-soft); color:var(--err); }
 .pill.brand, .badge.full { background:var(--brand-soft); color:var(--brand-ink); } .pill.info { background:var(--info-soft); color:var(--info); }
 .pill.warn, .warn-tag { background:var(--warn-bg); color:var(--warn); } .pill.muted { background:var(--surface-2); color:var(--muted); border-color:var(--line); }
+.pill.amber { background:var(--amber-soft); color:var(--amber); }
 .badge { border-color:var(--line); }
 .dot-ok::before, .dot-off::before { content:''; width:6px; height:6px; border-radius:50%; background:currentColor; }
 

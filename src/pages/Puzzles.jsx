@@ -7,7 +7,7 @@ import FeaturedPuzzles from '../components/FeaturedPuzzles';
 import PuzzleEditor, { DeletePuzzle, kindLabel } from '../components/PuzzleEditor';
 import { differenceBlockers } from '../differences';
 import { AgeChips } from './Questions';
-import { puzzleBlockers, puzzleName, PUZZLE_STATUSES, puzzleStatus, PUZZLE_TYPES } from '../puzzles';
+import { puzzleBlockers, puzzleDifficulty, puzzleName, PUZZLE_DIFFICULTIES, PUZZLE_STATUSES, puzzleStatus, PUZZLE_TYPES } from '../puzzles';
 
 // Puzzles (Milestone 3, Puzzles parts 1-2; backend /admin/puzzles). Full Admin + Content Editor; deleting is Full Admin only
 // and only while unpublished. Word Search and Guess the Difference now; Jigsaw follows in a later part.
@@ -35,6 +35,7 @@ export default function Puzzles() {
 
       {tab === 'featured' && <FeaturedPuzzles toast={toast} />}
       {type?.comingSoon && <div className="card"><p className="muted">{type.label} puzzles are coming soon.</p></div>}
+      {type && !type.comingSoon && <p className="info-note"><Icon name="puzzle" size={16} />The app shows puzzles in a mixed order every day; sort order only affects this list.</p>}
       {type && !type.comingSoon && <PuzzleList key={tab} type={tab} version={version} onEdit={setEditing} onChanged={changed} />}
 
       {editing && <PuzzleEditor type={tab} puzzle={editing === 'new' ? null : editing} onChanged={changed} onClose={() => setEditing(null)} />}
@@ -46,6 +47,7 @@ export default function Puzzles() {
 function PuzzleList({ type, version, onEdit, onChanged }) {
   const { isFull } = useAuth();
   const [status, setStatus] = useState('');
+  const [difficulty, setDifficulty] = useState('');
   const [page, setPage] = useState(1);
   const [data, setData] = useState(null);
   const [deleting, setDeleting] = useState(null);
@@ -53,12 +55,12 @@ function PuzzleList({ type, version, onEdit, onChanged }) {
   const action = useAction();
 
   const load = () => run(async () => {
-    const r = await adminApi.puzzles({ type, status: status || undefined, page, pageSize: PAGE_SIZE });
+    const r = await adminApi.puzzles({ type, status: status || undefined, difficulty: difficulty || undefined, page, pageSize: PAGE_SIZE });
     const last = Math.max(1, Math.ceil(r.total / PAGE_SIZE));
     if (page > last) setPage(last);   // the only row of the last page is gone
     else setData(r);
   });
-  useEffect(() => { load(); /* eslint-disable-next-line */ }, [type, status, page, version]);
+  useEffect(() => { load(); /* eslint-disable-next-line */ }, [type, status, difficulty, page, version]);
 
   const rows = data?.puzzles || [];
   const pages = data ? Math.max(1, Math.ceil(data.total / PAGE_SIZE)) : 1;
@@ -75,18 +77,25 @@ function PuzzleList({ type, version, onEdit, onChanged }) {
             <button key={s.key} type="button" aria-pressed={status === s.key} onClick={() => { setStatus(s.key); setPage(1); }}>{s.label}</button>
           ))}
         </div>
+        <label className="inline">Difficulty
+          <select value={difficulty} onChange={(e) => { setDifficulty(e.target.value); setPage(1); }}>
+            <option value="">All</option>
+            {PUZZLE_DIFFICULTIES.map((d) => <option key={d.key} value={d.key}>{d.label}</option>)}
+          </select>
+        </label>
         <RefreshButton loading={busy && !!data} onClick={load} />
       </div>
       {(error || action.error) && <div style={{ padding: '12px 20px 0' }}><Err error={error || action.error} /></div>}
       <div className="table-scroll">
         <table aria-label="Puzzles" className="q-table">
-          <thead><tr><th>Title</th><th>Age groups</th><th>Status</th><th className="num">Sort order</th><th className="num">Actions</th></tr></thead>
+          <thead><tr><th>Title</th><th>Difficulty</th><th>Age groups</th><th>Status</th><th className="num">Sort order</th><th className="num">Actions</th></tr></thead>
           <tbody>
-            {!data && !error && <EmptyRow cols={5} icon="puzzle">Loading…</EmptyRow>}
-            {data && rows.length === 0 && <EmptyRow cols={5} icon="puzzle">No puzzles{status ? ' with this status' : ' yet'}.</EmptyRow>}
+            {!data && !error && <EmptyRow cols={6} icon="puzzle">Loading…</EmptyRow>}
+            {data && rows.length === 0 && <EmptyRow cols={6} icon="puzzle">No puzzles{status || difficulty ? ' match these filters' : ' yet'}.</EmptyRow>}
             {rows.map((p) => {
               const name = puzzleName(p);
               const st = puzzleStatus(p.status);
+              const level = puzzleDifficulty(p.difficulty);
               const published = p.status === 'published';
               const blockers = published ? [] : p.type === 'guess_difference' ? differenceBlockers(p) : puzzleBlockers(p);
               return (
@@ -97,6 +106,7 @@ function PuzzleList({ type, version, onEdit, onChanged }) {
                     {p.type === 'guess_difference' && <div className="cell-sub">{p.content?.differences?.length || 0} differences
                       {!(p.content?.imageA && p.content?.imageB) && ' · pictures missing'}</div>}
                   </td>
+                  <td><span className={`pill ${level.tone}`}>{level.label}</span></td>
                   <td><AgeChips keys={p.ageGroups} /></td>
                   <td><span className={`pill ${st.tone}`}>{st.label}</span>
                     {blockers.length > 0 && <div className="cell-sub" title={blockers.join('\n')}>{blockers.length} to fix before publishing</div>}</td>

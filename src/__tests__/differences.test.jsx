@@ -20,7 +20,7 @@ const img = (side, width = 2000, height = 1000) => ({
 });
 const DIFFS = [{ x: 0.2, y: 0.5, r: 0.05 }, { x: 0.5, y: 0.5, r: 0.05 }, { x: 0.8, y: 0.5, r: 0.05 }];
 const puzzle = (o = {}) => ({
-  id: 5, type: 'guess_difference', title: { en: 'Mandir', gu: 'મંદિર' }, status: 'draft', ageGroups: ALL, sortOrder: 1,
+  id: 5, type: 'guess_difference', title: { en: 'Mandir', gu: 'મંદિર' }, status: 'draft', difficulty: 'easy', ageGroups: ALL, sortOrder: 1,
   content: { imageA: img('a'), imageB: img('b'), differences: DIFFS }, sample: false, publishProblems: [], ...o,
 });
 const CONFIG = {
@@ -172,7 +172,7 @@ describe('validation (like the backend)', () => {
   const c = puzzle().content;
   test('a complete puzzle has nothing to fix', () => {
     expect(differenceBlockers(puzzle())).toEqual([]);
-    expect(differenceBody(fromDifferencePuzzle(puzzle()))).toEqual({ titleEn: 'Mandir', titleGu: 'મંદિર', ageGroups: ALL, sortOrder: 1, content: { differences: DIFFS } });
+    expect(differenceBody(fromDifferencePuzzle(puzzle()))).toEqual({ titleEn: 'Mandir', titleGu: 'મંદિર', difficulty: 'easy', ageGroups: ALL, sortOrder: 1, content: { differences: DIFFS } });
   });
   test('publishing needs both titles, an age group, both pictures of one shape and 3 differences', () => {
     expect(differencePublishProblems(emptyDifferencePuzzle(), {})).toEqual([
@@ -245,7 +245,7 @@ describe('editor', () => {
     await user.type(within(d).getByLabelText('Title (English)'), 'Village');
     await user.click(within(d).getByRole('button', { name: 'Save draft' }));
     expect(await within(d).findByText('Draft #9 saved')).toBeInTheDocument();
-    expect(bodyOf(/\/admin\/puzzles$/, 'POST')).toEqual({ type: 'guess_difference', titleEn: 'Village', titleGu: null, ageGroups: [], content: { differences: [] } });
+    expect(bodyOf(/\/admin\/puzzles$/, 'POST')).toEqual({ type: 'guess_difference', titleEn: 'Village', titleGu: null, difficulty: 'medium', ageGroups: [], content: { differences: [] } });
     expect(within(d).getByRole('region', { name: 'Picture A' })).toBeInTheDocument();
   });
 
@@ -384,4 +384,19 @@ test('Sparks settings: minimum seconds per difference', async () => {
   await user.click(within(dialog).getByRole('button', { name: 'Save changes' }));
   expect(await screen.findByText('Sparks settings saved · 1 change')).toBeInTheDocument();
   expect(bodyOf(/\/admin\/sparks\/config$/, 'PUT')).toEqual({ puzzleRules: { minSecondsPerDifference: 6 } });
+});
+
+test('difficulty: badge in the list, shown in the editor and saved on its own', async () => {
+  const user = userEvent.setup();
+  const d = within(await openEditor(user));
+  expect(within(screen.getByRole('table', { name: 'Puzzles' })).getAllByText('Easy')[0]).toHaveClass('pill', 'ok');
+  expect(d.getByLabelText('Difficulty')).toHaveValue('easy');
+  await user.selectOptions(d.getByLabelText('Difficulty'), 'hard');
+  await user.click(d.getByRole('button', { name: 'Save draft' }));
+  await waitFor(() => expect(calls(/./, 'PATCH')).toHaveLength(1));
+  expect(bodyOf(/\/admin\/puzzles\/5$/, 'PATCH')).toEqual({ difficulty: 'hard' });
+});
+
+test('difficulty: a new puzzle starts at Medium', () => {
+  expect(differenceBody(emptyDifferencePuzzle()).difficulty).toBe('medium');
 });

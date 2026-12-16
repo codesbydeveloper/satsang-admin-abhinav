@@ -2,8 +2,7 @@
 // Two pictures: A (the original) and B (with the differences). A difference is a circle { x, y, r }: x, y = its centre in
 // 0..1 of the picture's width / height; r = its radius in 0..1 of the picture's SHORTER side, so it stays a circle on a
 // wide picture. The backend is the authority on every rule; these checks only help the admin before sending.
-import { currentAgeKeys } from './ageGroups';
-import { commonBody, commonPublishProblems, commonSaveProblems } from './puzzles';
+import { commonBody, commonPublishProblems, commonSaveProblems, emptyCommon, fromCommon } from './puzzles';
 
 export const DIFFERENCES = { min: 3, max: 10 };
 export const RADIUS = { min: 0.02, max: 0.2, step: 0.005, start: 0.06 };
@@ -53,9 +52,9 @@ export const imageSrc = (img) => `${img.url}${img.url.includes('?') ? '&' : '?'}
 
 const toDiff = (d) => ({ x: round4(d.x), y: round4(d.y), r: round4(d.r) });
 
-export const emptyDifferencePuzzle = () => ({ titleEn: '', titleGu: '', ageGroups: [], sortOrder: '', differences: [] });
+export const emptyDifferencePuzzle = () => ({ ...emptyCommon(), differences: [] });
 export const fromDifferencePuzzle = (p) => ({
-  titleEn: p.title.en || '', titleGu: p.title.gu || '', ageGroups: currentAgeKeys(p.ageGroups), sortOrder: String(p.sortOrder),
+  ...fromCommon(p),
   differences: (p.content?.differences || []).map(toDiff),
 });
 /** The form → the POST / PATCH body (without the type). The pictures are uploaded on their own, never sent here. */
