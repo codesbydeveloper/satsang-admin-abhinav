@@ -525,6 +525,10 @@ tr.row-changed td:first-child { box-shadow:inset 3px 0 0 var(--brand); }
 label.file-btn { display:inline-flex; align-items:center; gap:6px; position:relative; cursor:pointer; margin:0; width:auto; }
 label.file-btn input { position:absolute; inset:0; opacity:0; width:100%; cursor:pointer; }
 .q-filters { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px 12px; align-items:end; min-width:0; }
+.q-filters .ut-actions { grid-column:1 / -1; }
+.text-count { display:block; margin-top:3px; text-align:right; color:var(--muted); font-size:12px; font-variant-numeric:tabular-nums; }
+.text-count.near { color:var(--amber); font-weight:600; } .text-count.over { color:var(--err); font-weight:600; }
+.counted { margin-bottom:12px; } .counted label { margin-bottom:0; }
 .q-filters select { height:40px; min-height:40px; width:100%; margin:0; }
 .bulk-bar { display:flex; align-items:center; gap:10px; flex-wrap:wrap; padding:10px 20px; border-top:1px solid var(--line); background:var(--brand-soft); }
 .bulk-note { margin:12px 20px 0; justify-content:space-between; }

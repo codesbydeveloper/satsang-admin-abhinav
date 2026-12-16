@@ -17,6 +17,32 @@ export const GROUP_TYPES = [{ key: 'sabha_range', label: 'Sabha range' }, { key:
 export const MIN_PUBLISHED = 20;   // the backend's warning threshold (counts send it as `threshold`)
 export const LIMITS = { text: 1000, option: 500, explanation: 2000, groupName: 100, imageMb: 5, sheetMb: 5 };
 
+// ---------------------------------------------------------------- text limits (the backend's questionLimits)
+// Most characters of a question and of each option, English and Gujarati each. The server's GET /admin/questions/config
+// decides; these are used until it answers, or when it fails.
+export const DEFAULT_TEXT_LIMITS = { question: 120, option: 75 };
+/** GET /admin/questions/config → { question, option }. */
+export const textLimitsOf = (r) => {
+  const n = (v, fallback) => (Number.isInteger(v) && v > 0 ? v : fallback);
+  return { question: n(r?.limits?.questionMax, DEFAULT_TEXT_LIMITS.question), option: n(r?.limits?.optionMax, DEFAULT_TEXT_LIMITS.option) };
+};
+/** Characters as the server counts them: Unicode code points of the trimmed NFC text (સ્વામી = 6). */
+export const textLength = (s) => [...(s || '').normalize('NFC').trim()].length;
+/** '' up to 90 % of the limit, 'near' above it, 'over' past the limit. */
+export const lengthTone = (n, max) => (n > max ? 'over' : n * 10 > max * 9 ? 'near' : '');
+/** The texts over the limits, in the server's words: [{ field, message }]. q = the form, or anything with the same texts. */
+export function lengthProblems(q, limits = DEFAULT_TEXT_LIMITS) {
+  return [
+    ['textEn', q.textEn, limits.question, 'English question'], ['textGu', q.textGu, limits.question, 'Gujarati question'],
+    ...q.options.flatMap((o, i) => [[`options.${i}.textEn`, o.textEn, limits.option, `English option ${i + 1}`], [`options.${i}.textGu`, o.textGu, limits.option, `Gujarati option ${i + 1}`]]),
+  ].map(([field, value, max, what]) => ({ field, n: textLength(value), max, what })).filter((p) => p.n > p.max)
+    .map(({ field, n, max, what }) => ({ field, message: `${what} is ${n} characters (max ${max})` }));
+}
+/** The same for a question from the backend (the list). */
+export const questionLengthProblems = (q, limits) => lengthProblems({
+  textEn: q.text.en, textGu: q.text.gu, options: (q.options || []).map((o) => ({ textEn: o.text.en, textGu: o.text.gu })),
+}, limits);
+
 const labelOf = (list) => (key) => list.find((x) => x.key === key)?.label ?? key ?? '—';
 export const modeLabel = labelOf(MODES);
 export const typeLabel = labelOf(TYPES);
@@ -213,12 +239,12 @@ export function shuffleItems(items, random = Math.random) {
 /** Correct answers as a % (backend correctRate 0..1), or null before anyone answered. */
 export const correctPercent = (stats) => (stats && stats.correctRate != null ? Math.round(stats.correctRate * 100) : null);
 
-/** List / export filters → query params (empty values are left out by api()). */
+/** List / export filters → query params (empty values are left out by api()). tooLong is not one: the server has no such filter. */
 export const filterParams = (f) => ({
   mode: f.mode, ageGroup: f.ageGroup, quizGroupId: f.quizGroupId, type: f.type, difficulty: f.difficulty,
   status: f.status, useIn: f.useIn, search: (f.search || '').trim(),
 });
-export const EMPTY_FILTERS = { mode: '', ageGroup: '', quizGroupId: '', type: '', difficulty: '', status: '', useIn: '', search: '' };
+export const EMPTY_FILTERS = { mode: '', ageGroup: '', quizGroupId: '', type: '', difficulty: '', status: '', useIn: '', tooLong: '', search: '' };
 
 const ext = (name = '') => (/\.([^.]+)$/.exec(name)?.[1] || '').toLowerCase();
 

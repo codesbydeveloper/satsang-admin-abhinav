@@ -5,8 +5,8 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import App from '../App';
 import { AuthProvider } from '../auth';
 import {
-  addOption, ageGroupsOf, changeType, emptyForm, filterParams, fromQuestion, groupIdsOf, groupsOf, imageError, markCorrect, modeGroupWarning, modesOf,
-  moveOption, patchOf, removeOption, sheetError, shuffleItems, skipReason, structureProblems, toBody, toggleGroup, toggleMode,
+  addOption, ageGroupsOf, changeType, emptyForm, filterParams, fromQuestion, groupIdsOf, groupsOf, imageError, lengthProblems, lengthTone, markCorrect, modeGroupWarning, modesOf,
+  moveOption, patchOf, questionLengthProblems, removeOption, sheetError, shuffleItems, skipReason, structureProblems, textLength, textLimitsOf, toBody, toggleGroup, toggleMode,
 } from '../questions';
 
 // M3 chunk 3.1B: Question Bank in the Admin Panel (backend 3.1A /admin/questions, /admin/quiz-groups).
@@ -56,6 +56,7 @@ beforeEach(() => {
         options: [opt(21, 'Treta', 'ત્રેતા', { correctPosition: 2 }), opt(22, 'Satya', 'સત્ય', { correctPosition: 1 }), opt(23, 'Kali', 'કળિ', { correctPosition: 3 })] }),
     ],
     groups: GROUPS.map((g) => ({ ...g })),
+    config: { limits: { questionMax: 120, optionMax: 75, explanationMax: 2000 } },
   };
   xhrs = [];
   xhrHandler = (x) => x.reply(200, {});
@@ -98,6 +99,7 @@ beforeEach(() => {
         publishProblems: body.textGu ? [] : [{ field: 'textGu', message: 'Add the Gujarati question' }], stats: { timesAnswered: 0, timesCorrect: 0, correctRate: null } });
       state.questions.push(q); return json(201, { question: q });
     }
+    if (path === '/admin/questions/config') return state.config ? json(200, state.config) : json(500, { error: { code: 'SERVER', message: 'down' } });
     if (path === '/admin/questions/counts') {
       const cell = (n) => ({ published: n, warning: n < 20 });
       return json(200, { threshold: 20, useIn: 'all', modes: [
@@ -606,6 +608,153 @@ describe('Questions page', () => {
     expect(calls(/import\/a{32}\/confirm/, 'POST')).toHaveLength(1);
     await user.click(within(d).getByRole('button', { name: 'Done' }));
     expect(await screen.findByText('1 question imported as drafts')).toBeInTheDocument();
+  });
+});
+
+describe('text limits (question 120, option 75)', () => {
+  const E_ACUTE = 'e' + String.fromCharCode(0x301);   // e + a combining accent: one character after NFC
+
+  test('characters are counted like the server: code points of the trimmed NFC text', () => {
+    expect(textLength('Who founded the Sampraday?')).toBe(26);
+    expect(textLength('સ્વામી')).toBe(6);
+    expect(textLength('  સ્વામી \n')).toBe(6);
+    expect(textLength(E_ACUTE)).toBe(1);
+    expect(textLength('🙏')).toBe(1);   // 2 UTF-16 units
+    expect([textLength(''), textLength('   '), textLength(null)]).toEqual([0, 0, 0]);
+  });
+
+  test('grey up to 90 %, amber above, red only past the limit', () => {
+    expect([0, 108, 109, 120, 121].map((n) => lengthTone(n, 120))).toEqual(['', '', 'near', 'near', 'over']);
+    expect([67, 68, 75, 76].map((n) => lengthTone(n, 75))).toEqual(['', 'near', 'near', 'over']);
+  });
+
+  test('problems are in the server’s words; exactly at the limit is fine', () => {
+    const long = question({ text: { en: 'a'.repeat(120), gu: 'ક'.repeat(121) }, options: [opt(1, 'b'.repeat(75), 'ખ'), opt(2, 'c', 'ગ'.repeat(82))] });
+    const want = [{ field: 'textGu', message: 'Gujarati question is 121 characters (max 120)' }, { field: 'options.1.textGu', message: 'Gujarati option 2 is 82 characters (max 75)' }];
+    expect(questionLengthProblems(long)).toEqual(want);
+    expect(lengthProblems(fromQuestion(long))).toEqual(want);
+    expect(questionLengthProblems(long, { question: 200, option: 100 })).toEqual([]);
+  });
+
+  test('the config answer, with 120 / 75 for anything missing', () => {
+    expect(textLimitsOf({ limits: { questionMax: 90, optionMax: 40 } })).toEqual({ question: 90, option: 40 });
+    expect(textLimitsOf({ limits: { questionMax: 0 } })).toEqual({ question: 120, option: 75 });
+    expect(textLimitsOf(undefined)).toEqual({ question: 120, option: 75 });
+  });
+
+  const openNew = async () => {
+    mount(); await table();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'New question' }));
+    const d = within(await screen.findByRole('dialog', { name: 'New question' }));
+    const set = async (field, value) => { await user.clear(field); if (value) { await user.click(field); await user.paste(value); } };
+    return { user, d, set };
+  };
+
+  test('live counter: Gujarati and English, colours, and Save blocked while a question is over', async () => {
+    const { user, d, set } = await openNew();
+    const en = d.getAllByLabelText('English')[0];
+    const gu = d.getAllByLabelText('Gujarati')[0];
+    expect(d.getAllByText('0 / 120')).toHaveLength(2);
+    expect(d.getAllByText('0 / 75')).toHaveLength(6);
+    await set(gu, 'સ્વામી');
+    expect(d.getByText('6 / 120')).toHaveClass('text-count');
+    expect(gu).toHaveAccessibleDescription('6 / 120');
+    await set(en, 'a'.repeat(108));
+    expect(d.getByText('108 / 120')).not.toHaveClass('near');
+    await set(en, 'a'.repeat(109));
+    expect(d.getByText('109 / 120')).toHaveClass('near');
+    expect(d.getByRole('button', { name: 'Save draft' })).toBeEnabled();
+    await set(en, 'a'.repeat(121));
+    expect(d.getByText('121 / 120 · Too long')).toHaveClass('over');
+    expect(en).toHaveAttribute('aria-invalid', 'true');
+    expect(d.getByRole('button', { name: 'Save draft' })).toBeDisabled();
+    expect(d.getByRole('button', { name: 'Publish' })).toBeDisabled();
+    expect(d.getByRole('status')).toHaveTextContent('Shorten the texts marked “Too long” to save.');
+    await set(en, 'a'.repeat(120));
+    expect(d.getByRole('button', { name: 'Save draft' })).toBeEnabled();
+    expect(en).not.toHaveAttribute('aria-invalid');
+    expect(calls(/./, 'POST')).toHaveLength(0);
+    await user.click(d.getByRole('button', { name: 'Save draft' }));
+    expect(d.getByRole('alert')).toHaveTextContent('Option 1 has no text');   // the other checks still run
+  });
+
+  test('an option over 75 in one language blocks Save too', async () => {
+    const { d, set } = await openNew();
+    await set(d.getByLabelText('Option 2 Gujarati'), 'ક'.repeat(76));
+    expect(d.getByText('76 / 75 · Too long')).toHaveClass('over');
+    expect(d.getByRole('button', { name: 'Save draft' })).toBeDisabled();
+    await set(d.getByLabelText('Option 2 Gujarati'), 'ક'.repeat(75));
+    expect(d.getByText('75 / 75')).toHaveClass('near');
+    expect(d.getByRole('button', { name: 'Save draft' })).toBeEnabled();
+  });
+
+  test('the limits come from the server', async () => {
+    state.config = { limits: { questionMax: 90, optionMax: 40, explanationMax: 2000 } };
+    const { d } = await openNew();
+    expect(await d.findAllByText('0 / 90')).toHaveLength(2);
+    expect(d.getAllByText('0 / 40')).toHaveLength(6);
+  });
+
+  test('120 / 75 when the config fails', async () => {
+    state.config = null;
+    const { d } = await openNew();
+    await waitFor(() => expect(calls(/questions\/config$/)).toHaveLength(1));
+    expect(d.getAllByText('0 / 120')).toHaveLength(2);
+    expect(d.getAllByText('0 / 75')).toHaveLength(6);
+  });
+
+  test('list: a red "Too long" badge on old questions only', async () => {
+    state.questions.push(question({ id: 13, text: { en: 'a'.repeat(130), gu: 'સ્વામી' } }));
+    mount();
+    const badge = within(await table()).findByText('Too long');
+    expect(await badge).toHaveClass('pill', 'err');
+    expect((await badge).closest('tr')).toHaveTextContent('#13');
+    expect(await badge).toHaveAttribute('title', 'English question is 130 characters (max 120)');
+  });
+
+  test('filter "Too long": looks through every page of the other filters, then pages the result', async () => {
+    const long = (id) => question({ id, text: { en: `${id} ${'a'.repeat(130)}`, gu: 'ક' } });
+    const rows = Array.from({ length: 250 }, (_, i) => (i % 8 === 0 ? long(1000 + i) : question({ id: 1000 + i })));   // 32 long ones
+    const plain = global.fetch.getMockImplementation();
+    global.fetch.mockImplementation((url, o) => {
+      const u = new URL(url);
+      if (!u.pathname.endsWith('/admin/questions') || (o?.method || 'GET') !== 'GET') return plain(url, o);
+      const page = Number(u.searchParams.get('page')); const size = Number(u.searchParams.get('pageSize'));
+      return json(200, { questions: rows.slice((page - 1) * size, page * size), page, pageSize: size, total: rows.length });
+    });
+    const user = userEvent.setup();
+    mount(); const t = await table();
+    await within(t).findByText(/#1001 /);
+    await user.selectOptions(screen.getByLabelText('Status'), 'draft');
+    await user.selectOptions(screen.getByLabelText('Text length'), 'yes');
+    expect(await screen.findByText('32 questions')).toBeInTheDocument();
+    expect(within(t).getAllByText('Too long')).toHaveLength(25);
+    expect(screen.getByText('Page 1 of 2')).toBeInTheDocument();
+    const asked = calls(/\/admin\/questions\?/).map(([x]) => Object.fromEntries(new URL(x).searchParams)).filter((p) => p.pageSize === '100');
+    expect(asked).toEqual(['1', '2', '3'].map((page) => ({ status: 'draft', page, pageSize: '100' })));
+    expect(screen.getByRole('button', { name: /Export CSV/ })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    await waitFor(() => expect(within(t).getAllByText('Too long')).toHaveLength(7));
+    await user.click(screen.getByRole('button', { name: 'Clear' }));
+    expect(await screen.findByText('250 questions')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Export CSV/ })).toBeEnabled();
+  });
+
+  test('import preview: a text over the limit shows the server’s error under its column', async () => {
+    const user = userEvent.setup();
+    xhrHandler = (x) => x.reply(200, { importId: 'b'.repeat(32), fileName: 'q.xlsx', expiresAt: '2026-12-16T11:00:00Z',
+      summary: { rows: 1, ready: 0, errors: 1, skipped: 0, newQuizGroups: [] },
+      rows: [{ row: 2, status: 'error', warnings: [], errors: [
+        { column: 'ENG. QUESTION', message: 'English question is 131 characters (max 120)' },
+        { column: 'GUJ. OPT. 3', message: 'Gujarati option 3 is 82 characters (max 75)' }] }] });
+    mount();
+    await user.click(await screen.findByRole('button', { name: /Import/ }));
+    const d = within(await screen.findByRole('dialog', { name: 'Import questions' }));
+    await user.upload(d.getByLabelText('Question sheet'), new File(['x'], 'q.xlsx'));
+    const items = within(await d.findByRole('table', { name: 'Import preview' })).getAllByRole('listitem');
+    expect(items.map((li) => li.textContent)).toEqual(['ENG. QUESTION: English question is 131 characters (max 120)', 'GUJ. OPT. 3: Gujarati option 3 is 82 characters (max 75)']);
+    expect(d.getByRole('button', { name: 'Import 0 questions as drafts' })).toBeDisabled();
   });
 });
 

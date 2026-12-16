@@ -5,15 +5,15 @@ import { AGE_GROUPS } from '../ageGroups';
 import { Drawer, Err, Modal, useAction } from './ui';
 import { Icon } from './icons';
 import {
-  addOption, changeType, DIFFICULTIES, emptyForm, fromQuestion, imageError, LIMITS, markCorrect, modeGroupWarning, modeLabel, MODES,
-  moveOption, patchOf, removeOption, shuffleItems, statusOf, structureProblems, toBody, toggleGroup, toggleMode, typeLabel, typeLimits,
+  addOption, changeType, DEFAULT_TEXT_LIMITS, DIFFICULTIES, emptyForm, fromQuestion, imageError, lengthProblems, lengthTone, LIMITS, markCorrect, modeGroupWarning, modeLabel, MODES,
+  moveOption, patchOf, removeOption, shuffleItems, statusOf, structureProblems, textLength, toBody, toggleGroup, toggleMode, typeLabel, typeLimits,
   TYPES, uploadErrorMessage, USE_IN,
 } from '../questions';
 
 // Create / edit one question in a side panel (M3 chunk 3.1B). Save draft, Publish, Duplicate, picture, bilingual preview and
 // the server's "what still blocks publishing" list. Props: question (backend view) or null for a new one; groups (every quiz
-// group, both modes); mode (default for a new one); onChanged(message) after any save so the list reloads; onClose.
-export default function QuestionEditor({ question: start, groups, mode = 'satsang', onChanged, onClose }) {
+// group, both modes); mode (default for a new one); limits ({ question, option }: most characters per text); onChanged(message) after any save so the list reloads; onClose.
+export default function QuestionEditor({ question: start, groups, mode = 'satsang', limits = DEFAULT_TEXT_LIMITS, onChanged, onClose }) {
   const { isFull } = useAuth();
   const [question, setQuestion] = useState(start);
   const [initial, setInitial] = useState(() => (start ? fromQuestion(start) : emptyForm(mode)));
@@ -26,6 +26,8 @@ export default function QuestionEditor({ question: start, groups, mode = 'satsan
   const patch = question ? patchOf(initial, form) : null;
   const dirty = !question || Object.keys(patch).length > 0;
   const problems = structureProblems(form);
+  const tooLong = lengthProblems(form, limits);   // the server refuses these on every save, drafts too
+  const longTitle = tooLong.map((p) => p.message).join('\n') || undefined;
   const status = statusOf(question?.status || 'draft');
   // Only the groups of the ticked modes, Satsang first (MODES order), then the page's own order.
   const modeGroups = MODES.flatMap((m) => (form.modes.includes(m.key) ? groups.filter((g) => g.mode === m.key) : []));
@@ -63,7 +65,7 @@ export default function QuestionEditor({ question: start, groups, mode = 'satsan
     if (!dirty) return question;
     return (await adminApi.updateQuestion(question.id, patch)).question;
   };
-  const guard = () => { setTouched(true); setNotice(null); return problems.length === 0; };
+  const guard = () => { setTouched(true); setNotice(null); return problems.length === 0 && tooLong.length === 0; };
 
   const saveDraft = () => guard() && run(async () => {
     const q = await persist();
@@ -99,9 +101,10 @@ export default function QuestionEditor({ question: start, groups, mode = 'satsan
         {question && isFull && <button type="button" className="link danger" disabled={busy} onClick={() => setConfirmDelete(true)}><Icon name="trash" size={16} />Delete</button>}
       </div>
       <div className="row">
-        <button type="button" className="btn-secondary" onClick={saveDraft} disabled={busy || !dirty}>
+        {tooLong.length > 0 && <span className="field-error" role="status">Shorten the texts marked “Too long” to save.</span>}
+        <button type="button" className="btn-secondary" onClick={saveDraft} disabled={busy || !dirty || tooLong.length > 0} title={longTitle}>
           {question && question.status !== 'draft' ? 'Save changes' : 'Save draft'}</button>
-        {question?.status !== 'published' && <button type="button" onClick={publish} disabled={busy}>
+        {question?.status !== 'published' && <button type="button" onClick={publish} disabled={busy || tooLong.length > 0} title={longTitle}>
           {busy && <span className="spinner" aria-hidden="true" />}Publish</button>}
       </div>
     </div>
@@ -168,10 +171,16 @@ export default function QuestionEditor({ question: start, groups, mode = 'satsan
           <AgePicker value={form.ageGroups} onChange={(ageGroups) => setForm({ ...form, ageGroups })} />
 
           <h4 className="form-section">Question</h4>
-          <label>English<textarea rows={2} value={form.textEn} onChange={set('textEn')} maxLength={LIMITS.text} /></label>
-          <label>Gujarati<textarea rows={2} lang="gu" value={form.textGu} onChange={set('textGu')} maxLength={LIMITS.text} /></label>
+          <div className="counted">
+            <label>English<textarea rows={2} value={form.textEn} onChange={set('textEn')} maxLength={LIMITS.text} {...counted('q-count-en', form.textEn, limits.question)} /></label>
+            <TextCounter id="q-count-en" text={form.textEn} max={limits.question} />
+          </div>
+          <div className="counted">
+            <label>Gujarati<textarea rows={2} lang="gu" value={form.textGu} onChange={set('textGu')} maxLength={LIMITS.text} {...counted('q-count-gu', form.textGu, limits.question)} /></label>
+            <TextCounter id="q-count-gu" text={form.textGu} max={limits.question} />
+          </div>
 
-          <OptionsEditor form={form} setForm={setForm} setOpt={setOpt} />
+          <OptionsEditor form={form} setForm={setForm} setOpt={setOpt} max={limits.option} />
           {touched && problems.length > 0 && (
             <ul className="problem-list" role="alert">{problems.map((p, i) => <li key={i}>{p.message}</li>)}</ul>
           )}
@@ -198,6 +207,15 @@ export default function QuestionEditor({ question: start, groups, mode = 'satsan
     </Drawer>
   );
 }
+
+// "87 / 120" under a text: grey, amber above 90 % of the limit, red with "Too long" past it. Counted like the server.
+function TextCounter({ id, text, max }) {
+  const n = textLength(text);
+  const tone = lengthTone(n, max);
+  return <span id={id} className={`text-count ${tone}`}>{n} / {max}{tone === 'over' && ' · Too long'}</span>;
+}
+// Ties a field to its counter for screen readers.
+const counted = (id, text, max) => ({ 'aria-describedby': id, 'aria-invalid': textLength(text) > max || undefined });
 
 // Age-group ticks with All / None (also used by the puzzle editor). Keeps the list in age order.
 export function AgePicker({ value, onChange }) {
@@ -232,7 +250,7 @@ function Blockers({ question, dirty }) {
   );
 }
 
-function OptionsEditor({ form, setForm, setOpt }) {
+function OptionsEditor({ form, setForm, setOpt, max }) {
   const lim = typeLimits(form.type);
   const drag = useRef(null);
   const [over, setOver] = useState(null);
@@ -262,10 +280,17 @@ function OptionsEditor({ form, setForm, setOpt }) {
               {(form.type === 'multiple_choice' || tf) && <input type="radio" name="q-correct" checked={o.isCorrect} aria-label={`Option ${i + 1} is correct`} onChange={() => setForm(markCorrect(form, i))} />}
             </div>
             {tf
-              ? <div className="q-opt-fixed"><span>{o.textEn}</span><span lang="gu">{o.textGu}</span></div>
+              ? <div className="q-opt-fixed"><span>{o.textEn}</span><span lang="gu">{o.textGu}</span>
+                  {[o.textEn, o.textGu].filter((x) => textLength(x) > max).map((x) => <TextCounter key={x} text={x} max={max} />)}</div>
               : <div className="q-opt-texts">
-                  <input value={o.textEn} onChange={setOpt(i, 'textEn')} placeholder="English" aria-label={`Option ${i + 1} English`} maxLength={LIMITS.option} />
-                  <input lang="gu" value={o.textGu} onChange={setOpt(i, 'textGu')} placeholder="ગુજરાતી" aria-label={`Option ${i + 1} Gujarati`} maxLength={LIMITS.option} />
+                  <div>
+                    <input value={o.textEn} onChange={setOpt(i, 'textEn')} placeholder="English" aria-label={`Option ${i + 1} English`} maxLength={LIMITS.option} {...counted(`${o.key}-count-en`, o.textEn, max)} />
+                    <TextCounter id={`${o.key}-count-en`} text={o.textEn} max={max} />
+                  </div>
+                  <div>
+                    <input lang="gu" value={o.textGu} onChange={setOpt(i, 'textGu')} placeholder="ગુજરાતી" aria-label={`Option ${i + 1} Gujarati`} maxLength={LIMITS.option} {...counted(`${o.key}-count-gu`, o.textGu, max)} />
+                    <TextCounter id={`${o.key}-count-gu`} text={o.textGu} max={max} />
+                  </div>
                 </div>}
             <div className="q-opt-actions">
               {arrange && <>

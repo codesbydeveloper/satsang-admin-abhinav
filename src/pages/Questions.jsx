@@ -5,9 +5,9 @@ import { Drawer, EmptyRow, Err, PageHead, Pager, RefreshButton, useAction, useTo
 import { Icon } from '../components/icons';
 import QuestionEditor from '../components/QuestionEditor';
 import {
-  ageGroupsOf, correctPercent, DIFFICULTIES, difficultyLabel, EMPTY_FILTERS, filterParams, groupsOf, modeLabel, MODES, modesOf, saveBlob,
-  sheetError, skipReason,
-  statusOf, STATUSES, typeLabel, TYPES, uploadErrorMessage, USE_IN, useInLabel,
+  ageGroupsOf, correctPercent, DEFAULT_TEXT_LIMITS, DIFFICULTIES, difficultyLabel, EMPTY_FILTERS, filterParams, groupsOf, modeLabel, MODES, modesOf, saveBlob,
+  questionLengthProblems, sheetError, skipReason,
+  statusOf, STATUSES, textLimitsOf, typeLabel, TYPES, uploadErrorMessage, USE_IN, useInLabel,
 } from '../questions';
 
 // Question Bank (M3 chunk 3.1B; backend 3.1A /admin/questions). Full Admin + Content Editor; deleting is Full Admin only
@@ -20,6 +20,20 @@ const BULK = [
   { action: 'archive', label: 'Archive', to: 'archived', done: 'archived' },
 ];
 
+// "Too long" has no server filter: every question of the other filters is read (100 a page, the server's most) and
+// checked here, then paged like the server does.
+async function tooLongPage(params, page, limits) {
+  const all = [];
+  for (let p = 1; ; p++) {
+    const r = await adminApi.questions({ ...params, page: p, pageSize: 100 });
+    all.push(...r.questions);
+    if (!r.questions.length || all.length >= r.total) break;
+  }
+  const long = all.filter((q) => questionLengthProblems(q, limits).length > 0);
+  const at = Math.min(page, Math.max(1, Math.ceil(long.length / PAGE_SIZE)));   // the last one of a page was shortened
+  return { questions: long.slice((at - 1) * PAGE_SIZE, at * PAGE_SIZE), total: long.length, page: at };
+}
+
 export default function Questions() {
   const [tab, setTab] = useState('list');
   const [filters, setFilters] = useState(EMPTY_FILTERS);
@@ -27,6 +41,7 @@ export default function Questions() {
   const [page, setPage] = useState(1);
   const [data, setData] = useState(null);
   const [groups, setGroups] = useState([]);
+  const [limits, setLimits] = useState(DEFAULT_TEXT_LIMITS);
   const [selected, setSelected] = useState(() => new Set());
   const [editing, setEditing] = useState(null);   // null | 'new' | question
   const [importing, setImporting] = useState(false);
@@ -35,14 +50,22 @@ export default function Questions() {
   const { busy, error, run } = useAction();
   const toast = useToast();
 
+  const latest = useRef(0);   // a slow "Too long" read must not replace the list of a newer filter
   const load = () => run(async () => {
-    const r = await adminApi.questions({ ...filterParams(filters), page, pageSize: PAGE_SIZE });
+    const mine = ++latest.current;
+    const params = filterParams(filters);
+    const r = filters.tooLong ? await tooLongPage(params, page, limits) : await adminApi.questions({ ...params, page, pageSize: PAGE_SIZE });
+    if (mine !== latest.current) return;
     setData(r);
+    if (filters.tooLong && r.page !== page) setPage(r.page);
     setSelected((s) => new Set([...s].filter((id) => r.questions.some((q) => q.id === id))));
   });
   const loadGroups = () => adminApi.quizGroups().then((r) => setGroups(r.quizGroups)).catch(() => { /* the filter just lists no groups */ });
-  useEffect(() => { load(); /* eslint-disable-next-line */ }, [filters, page]);
-  useEffect(() => { loadGroups(); }, []);
+  useEffect(() => { load(); /* eslint-disable-next-line */ }, [filters, page, filters.tooLong ? limits : null]);
+  useEffect(() => {
+    loadGroups();
+    adminApi.questionConfig().then((r) => setLimits(textLimitsOf(r))).catch(() => { /* keep the defaults */ });
+  }, []);
 
   const update = (patch) => { setFilters((f) => ({ ...f, ...patch })); setPage(1); };
   const clear = () => { setFilters(EMPTY_FILTERS); setSearch(''); setPage(1); };
@@ -83,7 +106,8 @@ export default function Questions() {
     <div className="page">
       <PageHead title="Questions" subtitle="One bank for Quizzes, Bhakti Blast, Cricket Quest, Daily Challenges and Puzzles. Only published questions in an active quiz group reach the app.">
         <button type="button" className="btn-secondary" onClick={() => setImporting(true)}><Icon name="upload" size={16} />Import</button>
-        <button type="button" className="btn-secondary" onClick={exportCsv} disabled={exporting} title="Every question matching the current filters">
+        <button type="button" className="btn-secondary" onClick={exportCsv} disabled={exporting || !!filters.tooLong}
+          title={filters.tooLong ? 'The export cannot use the “Too long” filter: clear it first' : 'Every question matching the current filters'}>
           <Icon name="download" size={16} />{exporting ? 'Exporting…' : 'Export CSV'}</button>
         <button type="button" onClick={() => setEditing('new')}><Icon name="plus" size={16} />New question</button>
       </PageHead>
@@ -117,6 +141,7 @@ export default function Questions() {
               <Select label="Difficulty" value={filters.difficulty} onChange={(v) => update({ difficulty: v })} options={DIFFICULTIES} />
               <Select label="Status" value={filters.status} onChange={(v) => update({ status: v })} options={STATUSES} />
               <Select label="Use in" value={filters.useIn} onChange={(v) => update({ useIn: v })} options={USE_IN} />
+              <Select label="Text length" value={filters.tooLong} onChange={(v) => update({ tooLong: v })} options={[{ key: 'yes', label: 'Too long' }]} />
               <div className="ut-actions">
                 <RefreshButton loading={busy && !!data} onClick={load} />
                 <button type="button" className="btn-secondary" onClick={clear} disabled={!filtered && !search}>Clear</button>
@@ -145,7 +170,7 @@ export default function Questions() {
               <tbody>
                 {!data && !error && <EmptyRow cols={9} icon="quiz">Loading…</EmptyRow>}
                 {data && rows.length === 0 && <EmptyRow cols={9} icon="quiz">No questions{filtered ? ' match these filters' : ' yet'}.</EmptyRow>}
-                {rows.map((q) => <QuestionRow key={q.id} q={q} checked={selected.has(q.id)} onCheck={() => toggle(q.id)} onEdit={() => setEditing(q)} allGroups={groups} />)}
+                {rows.map((q) => <QuestionRow key={q.id} q={q} checked={selected.has(q.id)} onCheck={() => toggle(q.id)} onEdit={() => setEditing(q)} allGroups={groups} limits={limits} />)}
               </tbody>
             </table>
           </div>
@@ -153,7 +178,7 @@ export default function Questions() {
         </div>
       )}
 
-      {editing && <QuestionEditor question={editing === 'new' ? null : editing} groups={groups} mode={filters.mode || 'satsang'}
+      {editing && <QuestionEditor question={editing === 'new' ? null : editing} groups={groups} mode={filters.mode || 'satsang'} limits={limits}
         onChanged={changed} onClose={() => setEditing(null)} />}
       {importing && <ImportDrawer onClose={() => setImporting(false)} onImported={(msg) => { setImporting(false); changed(msg); }} />}
       {toast.element}
@@ -187,11 +212,12 @@ export function AgeChips({ keys }) {
   );
 }
 
-function QuestionRow({ q, checked, onCheck, onEdit, allGroups }) {
+function QuestionRow({ q, checked, onCheck, onEdit, allGroups, limits }) {
   const st = statusOf(q.status);
   const pct = correctPercent(q.stats);
   const blockers = q.status !== 'published' ? (q.publishProblems || []).length : 0;
   const groups = groupsOf(q, allGroups);
+  const long = questionLengthProblems(q, limits);
   return (
     <tr className={checked ? 'selected' : undefined}>
       <td className="check-col"><input type="checkbox" checked={checked} onChange={onCheck} aria-label={`Select question ${q.id}`} /></td>
@@ -199,7 +225,8 @@ function QuestionRow({ q, checked, onCheck, onEdit, allGroups }) {
         <div className="cell-main">{q.text.en || <span className="muted">No English</span>}</div>
         {q.text.gu ? <div className="cell-sub" lang="gu">{q.text.gu}</div> : <div className="cell-sub">No Gujarati</div>}
         <div className="cell-sub q-modes">{modesOf(q).map((m) => <span key={m} className="pill brand">{modeLabel(m)}</span>)}
-          {' '}#{q.id} · {useInLabel(q.useIn)}{q.image ? ' · picture' : ''}{q.sample ? ' · sample' : ''}</div>
+          {' '}#{q.id} · {useInLabel(q.useIn)}{q.image ? ' · picture' : ''}{q.sample ? ' · sample' : ''}
+          {long.length > 0 && <> <span className="pill err" title={long.map((p) => p.message).join('\n')}>Too long</span></>}</div>
       </td>
       <td>{typeLabel(q.type)}</td>
       <td>{groups.length === 0 ? <span className="muted">—</span>

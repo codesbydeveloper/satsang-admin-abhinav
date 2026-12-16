@@ -266,6 +266,8 @@ export const adminApi = {
   // publishProblems: [{ field, message }], stats: { timesAnswered, timesCorrect, correctRate }, … }.
   questions: (params) => api('/admin/questions', { params }),
   question: (id) => api(`/admin/questions/${id}`),
+  // { limits: { questionMax, optionMax, explanationMax } }: characters = code points of the trimmed NFC text.
+  questionConfig: () => api('/admin/questions/config'),
   // Always a draft. 400 QUESTION_INVALID { details: [{ field, message }] }, QUIZ_GROUP_NOT_FOUND / QUIZ_GROUP_MODE_MISMATCH. → { question }
   createQuestion: (b) => api('/admin/questions', { method: 'POST', body: b }),
   // Any fields; options replace the old ones. A published question must stay publishable (400 QUESTION_NOT_PUBLISHABLE).
