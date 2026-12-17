@@ -61,9 +61,13 @@ beforeEach(() => {
     const path = u.pathname.replace(/^.*\/api\/v1/, '');
     if (path === '/admin/auth/me') return json(200, { admin: { id: 1, email: 'e@x.org', name: 'Editor', role } });
     if (path.startsWith('/admin/deletion-requests')) return json(200, { counts: { pending: 0 }, rows: [], total: 0 });
+    if (path === '/admin/puzzles/config') {
+      if (configFails) return json(500, { error: { code: 'INTERNAL', message: 'Server error' } });
+      const { minSecondsPerPiece, jigsawPieces, jigsawRotation } = rules;
+      return json(200, { puzzleRules: { minSecondsPerPiece, jigsawPieces, jigsawRotation } });
+    }
     if (path === '/admin/sparks/config') {
       if (role !== 'full_admin') return json(403, { error: { code: 'ROLE_FORBIDDEN', message: 'Full Admin only' } });
-      if (configFails) return json(500, { error: { code: 'INTERNAL', message: 'Server error' } });
       if (m === 'GET') return json(200, config());
       const b = body.puzzleRules;
       const changed = Object.entries(b).flatMap(([rule, to]) => (typeof to === 'object' ? Object.entries(to).map(([ageGroup, v]) => ({ rule, ageGroup, from: rules[rule][ageGroup], to: v })) : [{ rule, from: rules[rule], to }]));
@@ -240,7 +244,7 @@ describe('editor', () => {
   test('Preview pieces: the cuts for the age group and difficulty, with the current settings', async () => {
     const user = userEvent.setup(); const d = await openEditor(user);
     const cuts = () => (document.querySelector('.jig-cut').getAttribute('d').match(/M/g) || []).length;
-    expect(calls(/sparks\/config/)).toHaveLength(0);
+    expect(calls(/puzzles\/config/)).toHaveLength(0);
     await user.click(d.getByRole('button', { name: 'Preview pieces' }));
     expect(await d.findByText('20 pieces')).toBeInTheDocument();   // the puzzle's first age group, from the settings
     expect(cuts()).toBe(3 + 4);
@@ -255,15 +259,15 @@ describe('editor', () => {
     expect(d.getByLabelText('Difficulty')).toHaveValue('easy');   // trying another one does not change the puzzle
     await user.click(d.getByRole('button', { name: 'Hide pieces' }));
     expect(document.querySelector('.jig-cut')).toBeNull();
-    expect(calls(/sparks\/config/)).toHaveLength(1);
+    expect(calls(/puzzles\/config/)).toHaveLength(1);
   });
 
-  test('Preview pieces: a Content Editor gets the starting counts, and is told so, without a forbidden call', async () => {
+  test('Preview pieces: a Content Editor sees the current counts too, without a forbidden call', async () => {
     role = 'content_editor';
     const user = userEvent.setup(); const d = await openEditor(user);
     await user.click(d.getByRole('button', { name: 'Preview pieces' }));
-    expect(d.getByText('12 pieces')).toBeInTheDocument();
-    expect(d.getByText(/Only a Full Admin can read the Sparks settings/)).toBeInTheDocument();
+    expect(await d.findByText('20 pieces')).toBeInTheDocument();
+    expect(d.queryByText(/could not be read/)).toBeNull();
     expect(calls(/sparks\/config/)).toHaveLength(0);
   });
 

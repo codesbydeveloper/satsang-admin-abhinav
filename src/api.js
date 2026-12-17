@@ -302,6 +302,8 @@ export const adminApi = {
   // List: { puzzles: [{ id, type, title: { en, gu }, status draft|published, difficulty easy|medium|hard, ageGroups, sortOrder, content: { wordsEn, wordsGu: [{ word, hint }] },
   //   sample, publishProblems, … }], page, pageSize, total }. Filters: type, status, difficulty, ageGroup, search, page, pageSize ≤ 100.
   puzzles: (params) => api('/admin/puzzles', { params }),
+  // Read only, both roles: { puzzleRules: { minSecondsPerPiece, jigsawPieces: { [ageGroup]: count }, jigsawRotation: { [ageGroup]: boolean } } }.
+  puzzlesConfig: () => api('/admin/puzzles/config'),
   createPuzzle: (b) => api('/admin/puzzles', { method: 'POST', body: b }),   // always a draft → { puzzle }
   updatePuzzle: (id, b) => api(`/admin/puzzles/${id}`, { method: 'PATCH', body: b }),   // content is replaced as a whole → { puzzle }
   // action: 'publish' | 'unpublish'. 409 STATUS_CONFLICT when already there; publish 400 PUZZLE_NOT_PUBLISHABLE. → { puzzle }

@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import { adminApi } from '../api';
-import { useAuth } from '../auth';
 import { AGE_GROUPS } from '../ageGroups';
 import { imageSrc } from '../differences';
 import { cutFor, gridLines, smallPictureWarning } from '../jigsaw';
@@ -8,20 +7,19 @@ import { PUZZLE_DIFFICULTIES } from '../puzzles';
 import { Icon } from './icons';
 
 // Jigsaw (Milestone 3, Puzzles part 3): how the app will cut the picture for an age group and difficulty. The piece counts
-// come from Sparks settings, which only a Full Admin may read; a Content Editor sees the starting values, and is told so.
+// are the current ones (GET /admin/puzzles/config, both roles); if they cannot be read it shows the defaults and says so.
 export default function JigsawPreview({ image, ageGroups, difficulty }) {
-  const { isFull } = useAuth();
   const [on, setOn] = useState(false);
   const [rules, setRules] = useState(null);        // the server's puzzleRules
-  const [unread, setUnread] = useState(!isFull);   // the settings could not be read
+  const [unread, setUnread] = useState(false);     // the settings could not be read
   const [age, setAge] = useState(null);            // null: the puzzle's first age group
   const [level, setLevel] = useState(difficulty);
 
   useEffect(() => setLevel(difficulty), [difficulty]);   // follows the puzzle until another one is tried
   useEffect(() => {
-    if (!on || !isFull || rules) return;
-    adminApi.sparksConfig().then((c) => { setRules(c.puzzleRules || {}); setUnread(!c.puzzleRules?.jigsawPieces); }, () => setUnread(true));
-  }, [on, isFull, rules]);
+    if (!on || rules) return;
+    adminApi.puzzlesConfig().then((c) => { setRules(c.puzzleRules || {}); setUnread(!c.puzzleRules?.jigsawPieces); }, () => setUnread(true));
+  }, [on, rules]);
 
   const warning = smallPictureWarning(image);
   const ageGroup = age ?? ageGroups[0] ?? AGE_GROUPS[0].key;
@@ -51,7 +49,7 @@ export default function JigsawPreview({ image, ageGroups, difficulty }) {
       {on && !ready && <p className="muted">Loading the piece counts…</p>}
       {ready && <>
         <p role="status"><b>{cut.pieces} pieces</b> · {cut.rows} rows × {cut.cols} columns · each {Math.round(w / cut.cols)}×{Math.round(h / cut.rows)} px · rotation {cut.rotation ? 'on' : 'off'}</p>
-        {unread && <p className="hint">{isFull ? 'The Sparks settings could not be read.' : 'Only a Full Admin can read the Sparks settings.'} This preview uses the starting piece counts; the app uses the current ones.</p>}
+        {unread && <p className="hint">The piece settings could not be read. This preview uses the starting piece counts; the app uses the current ones.</p>}
         <div className="gd-frame jig-frame">
           <img src={imageSrc(image)} alt="The picture with the cuts drawn on it" />
           <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" aria-hidden="true">

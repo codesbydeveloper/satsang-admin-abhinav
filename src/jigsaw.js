@@ -8,7 +8,7 @@ import { commonBody, commonPublishProblems, commonSaveProblems, emptyCommon, fro
 
 /** The allowed piece counts: grids of n × n or n × (n + 1), 4 (2 × 2) to 100 (10 × 10). */
 export const JIGSAW_PIECES = [4, 6, 9, 12, 16, 20, 25, 30, 36, 42, 49, 56, 64, 72, 81, 90, 100];
-/** The backend's defaults, used in the preview when the settings cannot be read (they are Full Admin only). */
+/** The backend's defaults, used in the preview when the settings cannot be read. */
 export const DEFAULT_JIGSAW_RULES = {
   jigsawPieces: { Shishu: 9, 'Bals/Balikas A': 12, 'Bals/Balikas B': 16, 'Bals/Balikas C': 25, 'Kishors/Kishoris': 36, 'Yuvak/Yuvatis A': 49, 'Yuvaks/Yuvatis B': 49, Vadil: 25 },
   jigsawRotation: { Shishu: false, 'Bals/Balikas A': false, 'Bals/Balikas B': false, 'Bals/Balikas C': true, 'Kishors/Kishoris': true, 'Yuvak/Yuvatis A': true, 'Yuvaks/Yuvatis B': true, Vadil: true },
