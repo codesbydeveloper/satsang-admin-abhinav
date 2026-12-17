@@ -5,13 +5,15 @@ import { EmptyRow, Err, PageHead, Pager, RefreshButton, useAction, useToast } fr
 import { Icon } from '../components/icons';
 import FeaturedPuzzles from '../components/FeaturedPuzzles';
 import PuzzleEditor, { DeletePuzzle, kindLabel } from '../components/PuzzleEditor';
-import { differenceBlockers } from '../differences';
+import { differenceBlockers, imageSrc } from '../differences';
+import { jigsawBlockers } from '../jigsaw';
 import { AgeChips } from './Questions';
 import { puzzleBlockers, puzzleDifficulty, puzzleName, PUZZLE_DIFFICULTIES, PUZZLE_STATUSES, puzzleStatus, PUZZLE_TYPES } from '../puzzles';
 
-// Puzzles (Milestone 3, Puzzles parts 1-2; backend /admin/puzzles). Full Admin + Content Editor; deleting is Full Admin only
-// and only while unpublished. Word Search and Guess the Difference now; Jigsaw follows in a later part.
+// Puzzles (Milestone 3, Puzzles parts 1-3; backend /admin/puzzles). Full Admin + Content Editor; deleting is Full Admin only
+// and only while unpublished. Word Search, Guess the Difference and Jigsaw.
 const PAGE_SIZE = 25;
+const BLOCKERS = { word_search: puzzleBlockers, guess_difference: differenceBlockers, jigsaw: jigsawBlockers };
 
 export default function Puzzles() {
   const [tab, setTab] = useState('word_search');   // a puzzle type, or 'featured'
@@ -24,19 +26,18 @@ export default function Puzzles() {
   return (
     <div className="page">
       <PageHead title="Puzzles" subtitle="Only published puzzles reach the app, for the age groups ticked. The Featured Today puzzle gives bonus Sparks.">
-        {type && !type.comingSoon && <button type="button" onClick={() => setEditing('new')}><Icon name="plus" size={16} />New {kindLabel(tab)}</button>}
+        {type && <button type="button" onClick={() => setEditing('new')}><Icon name="plus" size={16} />New {kindLabel(tab)}</button>}
       </PageHead>
       <div className="tabs card-tabs" role="group" aria-label="View">
         {PUZZLE_TYPES.map((t) => (
-          <button key={t.key} type="button" aria-pressed={tab === t.key} onClick={() => setTab(t.key)}>{t.label}{t.comingSoon && <> <span className="count muted">Coming soon</span></>}</button>
+          <button key={t.key} type="button" aria-pressed={tab === t.key} onClick={() => setTab(t.key)}>{t.label}</button>
         ))}
         <button type="button" aria-pressed={tab === 'featured'} onClick={() => setTab('featured')}>Featured Today</button>
       </div>
 
       {tab === 'featured' && <FeaturedPuzzles toast={toast} />}
-      {type?.comingSoon && <div className="card"><p className="muted">{type.label} puzzles are coming soon.</p></div>}
-      {type && !type.comingSoon && <p className="info-note"><Icon name="puzzle" size={16} />The app shows puzzles in a mixed order every day; sort order only affects this list.</p>}
-      {type && !type.comingSoon && <PuzzleList key={tab} type={tab} version={version} onEdit={setEditing} onChanged={changed} />}
+      {type && <p className="info-note"><Icon name="puzzle" size={16} />The app shows puzzles in a mixed order every day; sort order only affects this list.</p>}
+      {type && <PuzzleList key={tab} type={tab} version={version} onEdit={setEditing} onChanged={changed} />}
 
       {editing && <PuzzleEditor type={tab} puzzle={editing === 'new' ? null : editing} onChanged={changed} onClose={() => setEditing(null)} />}
       {toast.element}
@@ -97,12 +98,14 @@ function PuzzleList({ type, version, onEdit, onChanged }) {
               const st = puzzleStatus(p.status);
               const level = puzzleDifficulty(p.difficulty);
               const published = p.status === 'published';
-              const blockers = published ? [] : p.type === 'guess_difference' ? differenceBlockers(p) : puzzleBlockers(p);
+              const blockers = published ? [] : BLOCKERS[p.type](p);
               return (
                 <tr key={p.id}>
                   <td className="q-cell">
-                    <div className="cell-main">{p.title.en || <span className="muted">No English</span>}</div>
-                    {p.title.gu ? <div className="cell-sub" lang="gu">{p.title.gu}</div> : <div className="cell-sub">No Gujarati</div>}
+                    {p.type === 'jigsaw' ? <JigsawCell p={p} name={name} /> : <>
+                      <div className="cell-main">{p.title.en || <span className="muted">No English</span>}</div>
+                      {p.title.gu ? <div className="cell-sub" lang="gu">{p.title.gu}</div> : <div className="cell-sub">No Gujarati</div>}
+                    </>}
                     {p.type === 'guess_difference' && <div className="cell-sub">{p.content?.differences?.length || 0} differences
                       {!(p.content?.imageA && p.content?.imageB) && ' · pictures missing'}</div>}
                   </td>
@@ -126,6 +129,23 @@ function PuzzleList({ type, version, onEdit, onChanged }) {
       </div>
       <Pager page={page} pages={pages} total={data?.total} noun="puzzles" onPage={setPage} />
       {deleting && <DeletePuzzle puzzle={deleting} onClose={() => setDeleting(null)} onDone={(msg) => { setDeleting(null); onChanged(msg); }} />}
+    </div>
+  );
+}
+
+/** A Jigsaw's picture and titles. The titles are optional, so one without any shows its number. */
+function JigsawCell({ p, name }) {
+  const { en, gu } = p.title;
+  const image = p.content?.image;
+  return (
+    <div className="jig-cell">
+      {image ? <img src={imageSrc(image)} alt={`Picture of ${name}`} loading="lazy" /> : <span className="jig-none"><Icon name="puzzle" size={20} /></span>}
+      <div>
+        {en || gu ? <div className="cell-main" lang={en ? undefined : 'gu'}>{en || gu}</div> : <div className="cell-main muted">(no title)</div>}
+        {en && gu && <div className="cell-sub" lang="gu">{gu}</div>}
+        {!en && !gu && <div className="cell-sub">#{p.id}</div>}
+        {!image && <div className="cell-sub">Picture missing</div>}
+      </div>
     </div>
   );
 }

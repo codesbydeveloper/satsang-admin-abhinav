@@ -1,5 +1,5 @@
-// Helpers for the Puzzles page (Milestone 3, Puzzles parts 1-2; backend /admin/puzzles, docs/postman-puzzles.md).
-// Word Search here; Guess the Difference in differences.js.
+// Helpers for the Puzzles page (Milestone 3, Puzzles parts 1-3; backend /admin/puzzles, docs/postman-puzzles.md).
+// Word Search here; Guess the Difference in differences.js, Jigsaw in jigsaw.js.
 // The backend is the authority on every rule; the checks here only help the admin before sending.
 import { AGE_GROUPS, currentAgeKeys } from './ageGroups';
 import { DIFFICULTIES } from './questions';
@@ -7,7 +7,7 @@ import { DIFFICULTIES } from './questions';
 export const PUZZLE_TYPES = [
   { key: 'word_search', label: 'Word Search' },
   { key: 'guess_difference', label: 'Guess the Difference' },
-  { key: 'jigsaw', label: 'Jigsaw', comingSoon: true },
+  { key: 'jigsaw', label: 'Jigsaw' },
 ];
 export const PUZZLE_STATUSES = [{ key: 'draft', label: 'Draft', tone: 'muted' }, { key: 'published', label: 'Published', tone: 'ok' }];
 export const puzzleStatus = (key) => PUZZLE_STATUSES.find((s) => s.key === key) || { key, label: key, tone: 'muted' };
@@ -101,18 +101,18 @@ export function wordErrors(rows, { name, script }) {
   return out;
 }
 
-/** The title and sort order checks every type shares (they stop even a draft). */
-export function commonSaveProblems(f, saved = false) {
+/** The title (optional for a Jigsaw) and sort order checks every type shares (they stop even a draft). */
+export function commonSaveProblems(f, saved = false, { titleOptional = false } = {}) {
   const out = [];
-  if (!clean(f.titleEn) && !clean(f.titleGu)) out.push('Write the title (English or Gujarati)');
+  if (!titleOptional && !clean(f.titleEn) && !clean(f.titleGu)) out.push('Write the title (English or Gujarati)');
   const sort = String(f.sortOrder).trim();
   if (sort ? !/^\d+$/.test(sort) || Number(sort) > LIMITS.sortOrder : saved) out.push(`Sort order must be a whole number from 0 to ${LIMITS.sortOrder}`);
   return out;
 }
-/** Both titles and an age group: what every type needs before publishing. */
-export function commonPublishProblems(f) {
+/** Both titles (optional for a Jigsaw) and an age group: what every type needs before publishing. */
+export function commonPublishProblems(f, { titleOptional = false } = {}) {
   const out = [];
-  for (const l of LANGS) if (!clean(f[l.title])) out.push(`Add the ${l.name} title`);
+  if (!titleOptional) for (const l of LANGS) if (!clean(f[l.title])) out.push(`Add the ${l.name} title`);
   if (!f.ageGroups.length) out.push('Choose at least 1 age group');
   return out;
 }
@@ -148,6 +148,8 @@ export const dayLabel = (date) => new Date(`${date}T00:00:00Z`).toLocaleDateStri
 export const PUZZLE_RULES = [
   { key: 'minSecondsPerWord', label: 'Minimum seconds per word', min: 0, max: 60, hint: 'Word Search: the fastest believable time per word. A puzzle finished faster earns no Sparks.' },
   { key: 'minSecondsPerDifference', label: 'Minimum seconds per difference', min: 0, max: 60, hint: 'Guess the Difference: the fastest believable time per difference. A puzzle finished faster earns no Sparks.' },
+  { key: 'minSecondsPerPiece', label: 'Minimum seconds per piece', min: 0, max: 60, hint: 'Jigsaw: the fastest believable time per piece. A puzzle finished faster earns no Sparks.' },
+  { key: 'jigsawSessionMinutes', label: 'Jigsaw session minutes', min: 10, max: 1440, hint: 'How long a started Jigsaw stays valid, pauses included. After that the player starts again.' },
   { key: 'rewardsPerPuzzlePerDay', label: 'Rewards per puzzle per day', min: 1, max: 100, hint: 'How many times a player can earn Sparks from the same puzzle in one New York day.' },
   { key: 'featuredBonus', label: 'Featured bonus', min: 0, max: 10000, hint: 'Extra Sparks for the Featured Today puzzle.' },
 ];

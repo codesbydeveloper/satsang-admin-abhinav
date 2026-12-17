@@ -9,7 +9,9 @@ import {
   saveProblems, wordErrors, WORDS,
 } from '../puzzles';
 import { differenceBody, differencePublishProblems, differenceSaveProblems, emptyDifferencePuzzle, fromDifferencePuzzle } from '../differences';
-import { DifferencesBoard, PicturePickers } from './DifferencesEditor';
+import { emptyJigsaw, fromJigsaw, jigsawBody, jigsawPublishProblems, jigsawSaveProblems } from '../jigsaw';
+import { DifferencesBoard, PicturePicker, PicturePickers } from './DifferencesEditor';
+import JigsawPreview from './JigsawPreview';
 
 // What differs per puzzle type. saveProblems(form, saved, puzzle) stops even a draft; publishProblems(form, puzzle) stops publishing.
 const KINDS = {
@@ -21,13 +23,18 @@ const KINDS = {
     label: 'Guess the Difference', empty: emptyDifferencePuzzle, from: fromDifferencePuzzle, body: differenceBody,
     saveProblems: (f, saved, p) => differenceSaveProblems(f, saved, p?.content), publishProblems: (f, p) => differencePublishProblems(f, p?.content),
   },
+  jigsaw: {
+    label: 'Jigsaw', empty: emptyJigsaw, from: fromJigsaw, body: jigsawBody, titleOptional: true,
+    saveProblems: (f, saved) => jigsawSaveProblems(f, saved), publishProblems: (f, p) => jigsawPublishProblems(f, p?.content),
+  },
 };
+const JIGSAW_PICTURE = { side: null, key: 'image', label: 'Picture' };
 export const kindLabel = (type) => KINDS[type]?.label || type;
 
 // Create / edit one puzzle in a side panel. A draft may be incomplete; publishing, and saving a published puzzle, needs both
 // titles, an age group and the type's own content (Word Search: 5+ words per language; Guess the Difference: both pictures
-// of the same shape and 3-10 differences). Props: type (for a new one), puzzle (backend view) or null for a new one;
-// onChanged(message) after any save so the list reloads; onClose.
+// of the same shape and 3-10 differences). A Jigsaw needs an age group and its picture; its titles are optional.
+// Props: type (for a new one), puzzle (backend view) or null for a new one; onChanged(message) after any save so the list reloads; onClose.
 export default function PuzzleEditor({ type = 'word_search', puzzle: start, onChanged, onClose }) {
   const { isFull } = useAuth();
   const kind = KINDS[start?.type || type];
@@ -94,6 +101,7 @@ export default function PuzzleEditor({ type = 'word_search', puzzle: start, onCh
         </label>
         <label>Sort order<input inputMode="numeric" value={form.sortOrder} onChange={set('sortOrder')} placeholder={puzzle ? undefined : 'Last'} /></label>
       </div>
+      {kind.titleOptional && <p className="hint">The titles are optional for a {kind.label}.</p>}
       <AgePicker value={form.ageGroups} onChange={(ageGroups) => setForm({ ...form, ageGroups })} />
     </>
   );
@@ -144,6 +152,15 @@ export default function PuzzleEditor({ type = 'word_search', puzzle: start, onCh
             <div className="q-previews">{LANGS.map((l) => <WordPreview key={l.lang} l={l} form={form} />)}</div>
             <p className="hint">Each box is one square of the grid. The app places the words.</p>
           </div>
+        </div>
+      ) : kind === KINDS.jigsaw ? (
+        <div className="gd-editor">
+          {common}
+          <h4 className="form-section">Picture</h4>
+          {puzzle ? <PicturePicker puzzle={puzzle} s={JIGSAW_PICTURE} disabled={busy} onUploaded={pictureChanged} />
+            : <p className="hint">Save the draft first, then upload the picture.</p>}
+          {puzzle?.content?.image && <JigsawPreview image={puzzle.content.image} ageGroups={form.ageGroups} difficulty={form.difficulty} />}
+          {blocking}
         </div>
       ) : (
         <div className="gd-editor">

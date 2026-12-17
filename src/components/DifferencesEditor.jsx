@@ -25,7 +25,8 @@ export function PicturePickers({ puzzle, disabled, onUploaded }) {
   );
 }
 
-function PicturePicker({ puzzle, s, disabled, onUploaded }) {
+/** One picture. s = { side, key, label, role? }; side null = the Jigsaw's only picture (content.image). */
+export function PicturePicker({ puzzle, s, disabled, onUploaded }) {
   const [progress, setProgress] = useState(null);
   const [problem, setProblem] = useState(null);
   const abort = useRef(null);
@@ -52,7 +53,7 @@ function PicturePicker({ puzzle, s, disabled, onUploaded }) {
   };
   return (
     <section className="q-image gd-picker" aria-label={s.label}>
-      <b>{s.label}</b> <span className="hint">({s.role})</span>
+      <b>{s.label}</b>{s.role && <> <span className="hint">({s.role})</span></>}
       {img
         ? <><img src={imageSrc(img)} alt={`${s.label} preview`} /><p className="hint">{img.fileName || 'Picture'} · {img.width}×{img.height}</p></>
         : <p className="missing">No {s.label.toLowerCase()} yet</p>}
@@ -62,7 +63,7 @@ function PicturePicker({ puzzle, s, disabled, onUploaded }) {
           <input ref={input} type="file" accept=".png,.jpg,.jpeg,image/png,image/jpeg" disabled={busy}
             onChange={(e) => choose(e.target.files?.[0])} aria-label={`${s.label} file`} />
         </label>
-        {img && <button type="button" className="link danger" disabled={busy || published} title={published ? 'Unpublish first: a published puzzle needs both pictures' : undefined}
+        {img && <button type="button" className="link danger" disabled={busy || published} title={published ? `Unpublish first: a published puzzle needs ${s.side ? 'both pictures' : 'its picture'}` : undefined}
           onClick={remove} aria-label={`Remove ${s.label}`}>Remove</button>}
       </div>
       <p className="hint">PNG or JPEG, up to {Q_LIMITS.imageMb} MB and 4096 px a side.</p>

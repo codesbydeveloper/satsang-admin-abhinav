@@ -3,18 +3,20 @@ import { adminApi } from '../api';
 import { ageGroupLabel } from '../ageGroups';
 import { Err, fmt, Modal, PageHead, useAction, useToast } from '../components/ui';
 import { Icon } from '../components/icons';
+import { gridOf, JIGSAW_PIECES, jigsawAges, jigsawChanges, jigsawRulesBody, piecesFor } from '../jigsaw';
 import { PUZZLE_RULES } from '../puzzles';
 import { MAX_REWARD, REWARD_ACTIVITIES } from '../sparks';
 
 // Sparks settings (Full Admin): the reward per activity and age group that Quizzes, Games, Puzzles and Learn give
 // from Milestone 3 (backend GET/PUT /admin/sparks/config, audited sparks.config_changed). Only changed cells are sent.
-// Plus the puzzle rules (puzzleRules), when the backend sends them.
+// Plus the puzzle rules (puzzleRules) and the Jigsaw pieces / rotation per age group, when the backend sends them.
 const cellKey = (activity, ageGroup) => `${activity}|${ageGroup}`;
 
 export default function SparksSettings() {
   const [config, setConfig] = useState(null);   // the server's answer
   const [form, setForm] = useState({});         // cellKey → input text
   const [rules, setRules] = useState({});       // puzzle rule key → input text
+  const [jigsaw, setJigsaw] = useState({});     // { jigsawPieces, jigsawRotation }: ageGroup → value
   const [confirming, setConfirming] = useState(false);
   const load = useAction();
   const save = useAction();
@@ -24,6 +26,7 @@ export default function SparksSettings() {
     setConfig(c);
     setForm(Object.fromEntries(c.rewards.map((r) => [cellKey(r.activity, r.ageGroup), String(r.sparks)])));
     setRules(Object.fromEntries(PUZZLE_RULES.filter((r) => c.puzzleRules?.[r.key] != null).map((r) => [r.key, String(c.puzzleRules[r.key])])));
+    setJigsaw({ jigsawPieces: { ...c.puzzleRules?.jigsawPieces }, jigsawRotation: { ...c.puzzleRules?.jigsawRotation } });
   };
   useEffect(() => { load.run(async () => fill(await adminApi.sparksConfig())); /* eslint-disable-next-line */ }, []);
 
@@ -41,16 +44,19 @@ export default function SparksSettings() {
   const badRules = shownRules.filter((r) => !validRule(r));
   const ruleChanges = shownRules.filter((r) => validRule(r) && parse(rules[r.key]) !== config.puzzleRules[r.key])
     .map((r) => ({ ...r, from: config.puzzleRules[r.key], to: parse(rules[r.key]) }));
-  const total = changes.length + ruleChanges.length;
+  const jigAges = jigsawAges(config?.puzzleRules);
+  const jigChanges = jigsawChanges(config?.puzzleRules, jigsaw);
+  const total = changes.length + ruleChanges.length + jigChanges.length;
   const blocked = invalid.length > 0 || badRules.length > 0;
 
   const submit = () => save.run(async () => {
     const r = await adminApi.saveSparksConfig({
       ...(changes.length ? { rewards: changes.map(({ activity, ageGroup, to }) => ({ activity, ageGroup, sparks: to })) } : {}),
-      ...(ruleChanges.length ? { puzzleRules: Object.fromEntries(ruleChanges.map((c) => [c.key, c.to])) } : {}),
+      ...(ruleChanges.length || jigChanges.length
+        ? { puzzleRules: { ...Object.fromEntries(ruleChanges.map((c) => [c.key, c.to])), ...jigsawRulesBody(jigChanges) } } : {}),
     });
     setConfirming(false); fill(r);
-    const n = (r.changed?.length ?? changes.length) + (r.puzzleRulesChanged?.length ?? ruleChanges.length);
+    const n = (r.changed?.length ?? changes.length) + (r.puzzleRulesChanged?.length ?? ruleChanges.length + jigChanges.length);
     toast.show(n ? `Sparks settings saved · ${n} change${n === 1 ? '' : 's'}` : 'No changes to save');
   });
   const label = (g) => groups.find((x) => x.key === g)?.label || ageGroupLabel(g) || g;
@@ -107,6 +113,40 @@ export default function SparksSettings() {
                 })}
               </section>
             )}
+            {jigAges.length > 0 && (
+              <section className="jigsaw-rules" aria-label="Jigsaw pieces">
+                <h3>Jigsaw pieces per age group</h3>
+                <p className="hint">The pieces are for a Medium puzzle. Easy uses the next smaller count, Hard the next bigger one. With rotation on, pieces also have to be turned the right way.</p>
+                <div className="table-scroll">
+                  <table className="sparks-config">
+                    <thead><tr><th>Age group</th><th>Pieces (Medium)</th><th>Easy</th><th>Hard</th><th>Rotation</th></tr></thead>
+                    <tbody>{jigAges.map(({ key: g, label: name }) => {
+                      const changed = (key) => (jigChanges.some((c) => c.key === key && c.ageGroup === g) ? 'cell-changed' : undefined);
+                      const setAge = (key, value) => setJigsaw({ ...jigsaw, [key]: { ...jigsaw[key], [g]: value } });
+                      const pieces = jigsaw.jigsawPieces[g]; const on = !!jigsaw.jigsawRotation[g];
+                      return (
+                        <tr key={g}>
+                          <th scope="row">{name}</th>
+                          <td className={changed('jigsawPieces')}>
+                            <select value={pieces} onChange={(e) => setAge('jigsawPieces', Number(e.target.value))} aria-label={`Jigsaw pieces for ${name}`}>
+                              {JIGSAW_PIECES.map((n) => <option key={n} value={n}>{n} ({gridOf(n).rows} × {gridOf(n).cols})</option>)}
+                            </select>
+                          </td>
+                          <td>{piecesFor(pieces, 'easy')}</td>
+                          <td>{piecesFor(pieces, 'hard')}</td>
+                          <td className={changed('jigsawRotation')}>
+                            <label className="switch">
+                              <input type="checkbox" role="switch" checked={on} onChange={(e) => setAge('jigsawRotation', e.target.checked)} aria-label={`Jigsaw rotation for ${name}`} />
+                              <span className="switch-track" aria-hidden="true" />{on ? 'On' : 'Off'}
+                            </label>
+                          </td>
+                        </tr>
+                      );
+                    })}</tbody>
+                  </table>
+                </div>
+              </section>
+            )}
             <div className="row" style={{ padding: '14px 20px' }}>
               <button disabled={!total || blocked || save.busy}><Icon name="check" size={16} />Save</button>
               {(total > 0 || blocked) && <button type="button" className="btn-secondary" onClick={() => fill(config)} disabled={save.busy}>Undo changes</button>}
@@ -124,6 +164,9 @@ export default function SparksSettings() {
           <ul className="change-list">
             {changes.map((c) => <li key={cellKey(c.activity, c.ageGroup)}>{actLabel(c.activity)} · {label(c.ageGroup)}: <b>{c.from}</b> → <b>{c.to}</b></li>)}
             {ruleChanges.map((c) => <li key={c.key}>{c.label}: <b>{c.from}</b> → <b>{c.to}</b></li>)}
+            {jigChanges.map((c) => <li key={`${c.key}|${c.ageGroup}`}>{c.key === 'jigsawPieces'
+              ? <>Jigsaw pieces · {label(c.ageGroup)}: <b>{c.from}</b> → <b>{c.to}</b></>
+              : <>Jigsaw rotation · {label(c.ageGroup)}: <b>{c.from ? 'On' : 'Off'}</b> → <b>{c.to ? 'On' : 'Off'}</b></>}</li>)}
           </ul>
           <p className="muted">Applies to activities finished from now on. Sparks already given are not changed. Recorded in the audit log.</p>
           <Err error={save.error} />

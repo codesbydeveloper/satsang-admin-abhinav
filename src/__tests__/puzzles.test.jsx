@@ -135,7 +135,7 @@ describe('validation', () => {
 });
 
 describe('list', () => {
-  test('columns, status filter, coming soon tabs', async () => {
+  test('columns, status filter', async () => {
     mount(); const user = userEvent.setup();
     const row = await rowOf('Avatars');
     expect(row).toHaveTextContent('અવતારો');
@@ -145,10 +145,6 @@ describe('list', () => {
     await user.click(within(screen.getByRole('group', { name: 'Status' })).getByRole('button', { name: 'Draft' }));
     await waitFor(() => expect(screen.queryByText('Avatars')).toBeNull());
     expect(screen.getByText('Mandir')).toBeInTheDocument();
-    const before = global.fetch.mock.calls.length;
-    await user.click(screen.getByRole('button', { name: /Jigsaw/ }));
-    expect(screen.getByText('Jigsaw puzzles are coming soon.')).toBeInTheDocument();
-    expect(global.fetch.mock.calls).toHaveLength(before);
   });
 
   test('a coloured difficulty badge per row, and the note about the order', async () => {

@@ -592,3 +592,13 @@ td.count-warn, .legend-box.count-warn { background:var(--warn-bg); color:var(--w
 .gd-num { width:28px; height:28px; padding:0; border-radius:50%; font-weight:800; justify-content:center; }
 .gd-size { display:flex; align-items:center; gap:8px; margin:0; width:auto; flex:1; min-width:200px; } .gd-size input { flex:1; }
 @media (max-width: 900px) { .gd-pickers, .gd-board { grid-template-columns:1fr; } }
+
+/* Jigsaw (Puzzles part 3): the picture in the list, the cuts drawn on it, and the pieces per age group in Sparks settings */
+.jig-cell { display:flex; align-items:center; gap:12px; }
+.jig-cell img, .jig-none { width:56px; height:56px; flex:none; object-fit:cover; border-radius:var(--radius-sm); border:1px solid var(--line); background:var(--surface-2); }
+.jig-none { display:grid; place-items:center; color:var(--muted); }
+.jig-preview { margin-top:14px; } .jig-preview .inline select { width:auto; }
+.jig-frame { max-width:560px; } .jig-frame svg { cursor:default; pointer-events:none; }
+.jig-frame path { fill:none; } .jig-under { stroke:rgba(0,0,0,.6); stroke-width:4; } .jig-cut { stroke:#fff; stroke-width:1.5; }
+.jigsaw-rules { border-top:1px solid var(--line); } .jigsaw-rules h3, .jigsaw-rules > .hint { margin:14px 20px 8px; }
+.jigsaw-rules select { width:150px; margin:0; } .jigsaw-rules td.cell-changed select, .jigsaw-rules td.cell-changed .switch-track { box-shadow:0 0 0 2px var(--brand); }
