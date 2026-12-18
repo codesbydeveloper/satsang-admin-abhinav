@@ -6,8 +6,8 @@ import { Icon } from '../components/icons';
 
 // Quiz settings (Quizzes area): questions per quiz and the repeat reward %, stored as quizRules in the backend's
 // GET/PUT /admin/sparks/config (audited sparks.config_changed). Only the changed rules are sent.
-// Full Admin edits. A Content Editor sees the values read only (inputs disabled, no Save) — but the backend serves
-// /admin/sparks/config to Full Admins only, so until it shares quizRules with Content Editors they get a 403 note.
+// Full Admin edits. A Content Editor (no access to /admin/sparks/config) reads the same quizRules from
+// GET /admin/questions/config (backend 7e84fd3) and sees them read only: inputs disabled, no Save.
 export const QUIZ_RULES = [
   { key: 'questionsPerQuiz', label: 'Questions per quiz', min: 5, max: 50,
     hint: 'Questions in each quiz or practice session. Groups with fewer usable questions give all of them.' },
@@ -30,7 +30,13 @@ export default function QuizSettings() {
     setSaved(rules);
     setForm(Object.fromEntries(QUIZ_RULES.map((r) => [r.key, rules?.[r.key] == null ? '' : String(rules[r.key])])));
   };
-  useEffect(() => { load.run(async () => fill((await adminApi.sparksConfig()).quizRules || {})); /* eslint-disable-next-line */ }, []);
+  useEffect(() => {
+    load.run(async () => {
+      const { quizRules } = await (isFull ? adminApi.sparksConfig() : adminApi.questionConfig());
+      if (!quizRules) throw new Error('The server did not send the quiz settings.');
+      fill(quizRules);
+    });
+  /* eslint-disable-next-line */ }, [isFull]);
 
   const bad = QUIZ_RULES.filter((r) => !validRule(r, form[r.key]));
   const changes = QUIZ_RULES.filter((r) => validRule(r, form[r.key]) && parse(form[r.key]) !== saved?.[r.key]);
@@ -47,18 +53,19 @@ export default function QuizSettings() {
     });
   };
 
-  const forbidden = load.error?.status === 403;
-
   return (
     <div className="page">
       <PageHead title="Quiz settings" subtitle="How long a quiz is and what a replay earns. Changes apply to quizzes started from now on." />
-      {readOnly && !forbidden && (
+      {readOnly && !load.error && (
         <p className="notice info" role="note"><Icon name="lock" size={16} /><span>Read only: only a Full Admin can change the quiz settings.</span></p>
       )}
       <div className="card">
-        {forbidden ? (
-          <p className="notice info" role="note"><Icon name="lock" size={16} /><span>Only a Full Admin can view the quiz settings: the server does not share them with your role.</span></p>
-        ) : load.error ? <Err error={load.error} />
+        {load.error ? (
+          <div>
+            <p><strong>Could not load the quiz settings.</strong> Refresh the page to try again.</p>
+            <Err error={load.error} />
+          </div>
+        )
           : !saved ? <p className="muted">Loading…</p>
           : (
             <form onSubmit={submit} noValidate aria-label="Quiz settings">
