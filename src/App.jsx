@@ -23,6 +23,7 @@ import Music from './pages/Music';
 import DressUp from './pages/DressUp';
 import Questions from './pages/Questions';
 import QuizGroups from './pages/QuizGroups';
+import QuizSettings from './pages/QuizSettings';
 import Puzzles from './pages/Puzzles';
 
 export default function App() {
@@ -60,6 +61,7 @@ export default function App() {
         <Route path="/dressup" element={<DressUp />} />
         <Route path="/questions" element={<Questions />} />
         <Route path="/quiz-groups" element={<QuizGroups />} />
+        <Route path="/quiz-settings" element={<QuizSettings />} />
         <Route path="/puzzles" element={<Puzzles />} />
         <Route path="/blocked-words" element={<BlockedWords />} />
         <Route path="/account" element={<Account />} />
