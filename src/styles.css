@@ -602,3 +602,10 @@ td.count-warn, .legend-box.count-warn { background:var(--warn-bg); color:var(--w
 .jig-frame path { fill:none; } .jig-under { stroke:rgba(0,0,0,.6); stroke-width:4; } .jig-cut { stroke:#fff; stroke-width:1.5; }
 .jigsaw-rules { border-top:1px solid var(--line); } .jigsaw-rules h3, .jigsaw-rules > .hint { margin:14px 20px 8px; }
 .jigsaw-rules select { width:150px; margin:0; } .jigsaw-rules td.cell-changed select, .jigsaw-rules td.cell-changed .switch-track { box-shadow:0 0 0 2px var(--brand); }
+
+/* Sanatan PDFs (Learn tab part 1): the cover in the list and in the form */
+.pdf-cell { display:flex; align-items:center; gap:12px; } .pdf-cell > div { min-width:0; overflow-wrap:anywhere; }
+.pdf-cell img, .pdf-none { width:42px; height:56px; flex:none; object-fit:cover; border-radius:var(--radius-sm); border:1px solid var(--line); background:var(--surface-2); }
+.pdf-none { display:grid; place-items:center; color:var(--muted); }
+.pdf-cover { display:block; max-width:140px; max-height:190px; margin-bottom:8px; border-radius:var(--radius-sm); border:1px solid var(--line); }
+.pdf-preview { display:inline-flex; align-items:center; gap:6px; padding:4px 6px; font-weight:600; color:var(--brand-ink); }

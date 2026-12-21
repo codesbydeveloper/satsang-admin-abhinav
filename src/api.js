@@ -110,14 +110,15 @@ export async function api(path, { method = 'GET', body, token, params, raw = fal
 }
 
 // multipart/form-data upload with progress (fetch cannot report upload progress, so this uses XMLHttpRequest).
-// The file goes in the form field "file", after the text fields. onProgress(0–100); signal (AbortController) cancels:
+// The file goes in the form field "file", after the text fields; `files` holds more files by field name (empty ones are left out). onProgress(0–100); signal (AbortController) cancels:
 // rejects with ApiError code 'ABORTED'. Same session rules as api(): refresh just before expiry, one retry on a 401.
-export async function upload(path, { method = 'POST', file, fields = {}, onProgress, signal, retried = false } = {}) {
+export async function upload(path, { method = 'POST', file, files = {}, fields = {}, onProgress, signal, retried = false } = {}) {
   if (getRefreshToken() && (!getToken() || expiresSoon(getToken()))) await refreshSession();
   const t = getToken();
   const form = new FormData();
   for (const [k, v] of Object.entries(fields)) if (v !== undefined && v !== null) form.append(k, v);
   form.append('file', file);
+  for (const [k, f] of Object.entries(files)) if (f) form.append(k, f);
   const { status, data } = await new Promise((resolve, reject) => {
     if (signal?.aborted) { reject(new ApiError(0, 'ABORTED', 'Upload cancelled.')); return; }
     const xhr = new XMLHttpRequest();
@@ -137,7 +138,7 @@ export async function upload(path, { method = 'POST', file, fields = {}, onProgr
   if (status >= 200 && status < 300) return data;
   const e = data.error || {};
   if (status === 401) {
-    if (!retried && getRefreshToken() && await refreshSession()) return upload(path, { method, file, fields, onProgress, signal, retried: true });
+    if (!retried && getRefreshToken() && await refreshSession()) return upload(path, { method, file, files, fields, onProgress, signal, retried: true });
     onUnauthorized();
   }
   // A proxy in front of the API may refuse a big body with its own (non-JSON) 413 page.
@@ -319,6 +320,20 @@ export const adminApi = {
   featuredPuzzles: () => api('/admin/puzzles/featured'),
   setFeaturedPuzzle: (date, puzzleId) => api(`/admin/puzzles/featured/${date}`, { method: 'PUT', body: { puzzleId } }),   // 400 DATE_IN_PAST, 409 PUZZLE_NOT_PUBLISHED
   clearFeaturedPuzzle: (date) => api(`/admin/puzzles/featured/${date}`, { method: 'DELETE' }),
+  // Learn tab part 1 (M3): the Sanatan PDF library. Full Admin + Content Editor. Audited learn_pdf.*.
+  // { pdfs: [{ id, title: { en, gu }, description: { en, gu }, cover: { url, version, width, height } | null, url, size, pageCount, published,
+  //   sortOrder, … }], limits: { maxBytes, maxMb, coverMaxMb, titleMax, descriptionMax, … } }, in display order.
+  sanatanPdfs: () => api('/admin/learn/sanatan-pdfs'),
+  // PDF ≤ 25 MB, cover (or null) PNG / JPEG ≤ 5 MB; fields: titleEn, titleGu?, descriptionEn?, descriptionGu?. 201 { pdf }, unpublished, last.
+  // 400 FILE_TYPE_NOT_ALLOWED / PDF_INVALID / PDF_PASSWORD_PROTECTED / IMAGE_INVALID / IMAGE_TOO_LARGE, 413 FILE_TOO_LARGE, 409 PDF_DUPLICATE.
+  createSanatanPdf: (file, cover, fields, opts = {}) => upload('/admin/learn/sanatan-pdfs', { file, files: { cover }, fields, ...opts }),
+  updateSanatanPdf: (id, b) => api(`/admin/learn/sanatan-pdfs/${id}`, { method: 'PATCH', body: b }),   // the texts; null clears an optional one
+  replaceSanatanPdfFile: (id, file, opts = {}) => upload(`/admin/learn/sanatan-pdfs/${id}/file`, { method: 'PUT', file, ...opts }),
+  uploadSanatanPdfCover: (id, file, opts = {}) => upload(`/admin/learn/sanatan-pdfs/${id}/cover`, { method: 'PUT', file, ...opts }),
+  deleteSanatanPdfCover: (id) => api(`/admin/learn/sanatan-pdfs/${id}/cover`, { method: 'DELETE' }),
+  publishSanatanPdf: (id, published) => api(`/admin/learn/sanatan-pdfs/${id}/${published ? 'publish' : 'unpublish'}`, { method: 'POST' }),
+  reorderSanatanPdfs: (ids) => api('/admin/learn/sanatan-pdfs/order', { method: 'PUT', body: { ids } }),   // every id once, else 400 ORDER_INVALID
+  deleteSanatanPdf: (id) => api(`/admin/learn/sanatan-pdfs/${id}`, { method: 'DELETE' }),
   setAgeGroup: (profileId, ageGroup, reason) => api(`/admin/users/profiles/${profileId}/age-group`, { method: 'PATCH', body: { ageGroup, reason } }),
   words: () => api('/admin/blocked-words'),
   addWord: (word, kind) => api('/admin/blocked-words', { method: 'POST', body: { word, kind } }),
