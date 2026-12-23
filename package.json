@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "vitest run"
+    "test": "vitest run",
+    "thumbs:shangar": "node scripts/build-shangar-thumbs.mjs"
   },
   "dependencies": {
     "react": "^18.3.1",

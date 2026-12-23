@@ -21,6 +21,7 @@ import Streak from './pages/Streak';
 import Donate from './pages/Donate';
 import Music from './pages/Music';
 import DressUp from './pages/DressUp';
+import ThakorjiShangar from './pages/ThakorjiShangar';
 import Questions from './pages/Questions';
 import QuizGroups from './pages/QuizGroups';
 import QuizSettings from './pages/QuizSettings';
@@ -60,6 +61,7 @@ export default function App() {
         <Route path="/news" element={<News />} />
         <Route path="/music" element={<Music />} />
         <Route path="/dressup" element={<DressUp />} />
+        <Route path="/dressup/thakorji-shangar" element={<ThakorjiShangar />} />
         <Route path="/questions" element={<Questions />} />
         <Route path="/quiz-groups" element={<QuizGroups />} />
         <Route path="/quiz-settings" element={<QuizSettings />} />

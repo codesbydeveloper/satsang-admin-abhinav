@@ -8,7 +8,7 @@ import { Spark } from './brand';
 
 const TITLES = [
   ['/dashboard', 'Dashboard'], ['/users', 'Users'], ['/deletion-requests', 'Deletion requests'], ['/referrals', 'Referrals'], ['/blocked-words', 'Blocked words'],
-  ['/admins', 'Admins'], ['/audit-log', 'Audit log'], ['/sparks-settings', 'Sparks settings'], ['/news', 'News & Updates'], ['/music', 'Music'], ['/dressup', 'Dress Up'], ['/questions', 'Questions'], ['/quiz-groups', 'Quiz groups'], ['/quiz-settings', 'Quiz settings'], ['/puzzles', 'Puzzles'], ['/sanatan-pdfs', 'Sanatan PDFs'], ['/daily-spin', 'Daily Spin'], ['/streak', 'Streak'],
+  ['/admins', 'Admins'], ['/audit-log', 'Audit log'], ['/sparks-settings', 'Sparks settings'], ['/news', 'News & Updates'], ['/music', 'Music'], ['/dressup/thakorji-shangar', 'Thakorji Shangar'], ['/dressup', 'Dress Up'], ['/questions', 'Questions'], ['/quiz-groups', 'Quiz groups'], ['/quiz-settings', 'Quiz settings'], ['/puzzles', 'Puzzles'], ['/sanatan-pdfs', 'Sanatan PDFs'], ['/daily-spin', 'Daily Spin'], ['/streak', 'Streak'],
   ['/feedback', 'Feedback'], ['/donate', 'Donate'], ['/account', 'My account'],
 ];
 export const initials = (s = '') => s.replace(/@.*/, '').split(/[\s._-]+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || '?';
@@ -21,7 +21,7 @@ export default function Layout() {
   const pending = usePendingDeletions(isFull);
 
   const link = ({ isActive }) => (isActive ? 'active' : undefined);
-  const item = (to, icon, label, badge) => <NavLink to={to} className={link}><Icon name={icon} />{label}{badge}</NavLink>;
+  const item = (to, icon, label, badge, end) => <NavLink to={to} end={end} className={link}><Icon name={icon} />{label}{badge}</NavLink>;
   const title = TITLES.find(([p]) => pathname.startsWith(p))?.[1] || 'Admin';
   const isDetail = /^\/users\/.+/.test(pathname);
   const role = isFull ? 'Full Admin' : 'Content Editor';
@@ -35,7 +35,8 @@ export default function Layout() {
           <div className="nav-label">Content</div>
           {item('/news', 'news', 'News & Updates')}
           {item('/music', 'music', 'Music')}
-          {item('/dressup', 'shirt', 'Dress Up')}
+          {item('/dressup', 'shirt', 'Dress Up', null, true)}
+          <NavLink to="/dressup/thakorji-shangar" className={(a) => ['nav-sub', link(a)].filter(Boolean).join(' ')}>Thakorji Shangar</NavLink>
           {item('/questions', 'quiz', 'Questions')}
           {item('/quiz-groups', 'folder', 'Quiz groups')}
           {item('/quiz-settings', 'quiz', 'Quiz settings')}

@@ -609,3 +609,20 @@ td.count-warn, .legend-box.count-warn { background:var(--warn-bg); color:var(--w
 .pdf-none { display:grid; place-items:center; color:var(--muted); }
 .pdf-cover { display:block; max-width:140px; max-height:190px; margin-bottom:8px; border-radius:var(--radius-sm); border:1px solid var(--line); }
 .pdf-preview { display:inline-flex; align-items:center; gap:6px; padding:4px 6px; font-weight:600; color:var(--brand-ink); }
+
+/* Dress Up → Thakorji Shangar */
+.sidebar nav a.nav-sub { padding:6px 10px 6px 44px; font-size:13px; }
+.sub-tabs { display:flex; gap:4px; border-bottom:1px solid var(--line); margin-bottom:16px; overflow-x:auto; }
+.sub-tabs a { padding:8px 12px 10px; border-bottom:2px solid transparent; color:var(--muted); text-decoration:none; font-weight:500; white-space:nowrap; }
+.sub-tabs a:hover { color:var(--fg); border-color:var(--line-strong); }
+.sub-tabs a.active { color:var(--fg); border-bottom-color:var(--brand); font-weight:600; }
+.shangar-search { padding:0; border:none; margin-bottom:12px; }
+.tab-lock { display:inline-flex; margin-left:4px; color:var(--muted); vertical-align:middle; }
+.lock-control { display:flex; flex-direction:column; align-items:flex-end; gap:4px; max-width:320px; text-align:right; }
+.lock-control .pill { align-self:flex-end; }
+.bulk-bar.card { border:1px solid var(--line); border-radius:var(--radius-sm); margin-bottom:16px; padding:10px 16px; }
+.shangar-table tr.selected td { background:var(--brand-soft); }
+.shangar-table td.num .link { margin-top:2px; }
+.shangar-thumb { width:56px; height:56px; background:repeating-conic-gradient(var(--surface-2) 0 25%, var(--surface) 0 50%) 0 0 / 12px 12px; }
+.thumb-missing { display:grid; place-items:center; width:100%; height:100%; color:var(--muted); background:var(--surface-2); }
+@media (max-width:700px) { .lock-control { align-items:flex-start; text-align:left; } .lock-control .pill { align-self:flex-start; } }

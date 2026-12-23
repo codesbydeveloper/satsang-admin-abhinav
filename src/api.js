@@ -261,6 +261,18 @@ export const adminApi = {
   replaceItemImage: (id, file, opts = {}) => upload(`/admin/dressup/items/${id}/image`, { method: 'PUT', file, ...opts }),
   // { deleted: true } or, when owned or in a saved look, { deleted: false, deactivated: true, ownedBy, savedShangars }.
   deleteItem: (id) => api(`/admin/dressup/items/${id}`, { method: 'DELETE' }),
+  // Thakorji Shangar (client request Dec 2026; backend /admin/dressup/thakorji-shangar). Items come from the app catalogue and are
+  // known by their stable catalog key <group>:<slug>; no upload or delete. Full Admin + Content Editor read and edit names / active /
+  // order; price and the category lock are Full Admin only (403 ROLE_FORBIDDEN). Audited dressup.shangar_item_updated /
+  // dressup.category_locked / dressup.category_unlocked.
+  // { idol, idolActive, categories: [{ key, name: { en, gu }, layerOrder, locked }], groups: [{ key, name: { en, gu }, category,
+  //   items: [{ id, catalogKey, name: { en, gu }, price, free, active, locked, sortOrder, ownedCount, savedShangars, … }] }],
+  //   limits: { maxPrice, maxShangars } }.
+  shangar: () => api('/admin/dressup/thakorji-shangar'),
+  // { nameEn?, nameGu? (null = none), price? (Full Admin; 0 = Free), active?, sortOrder? } → { item }. 404 ITEM_NOT_FOUND.
+  updateShangarItem: (catalogKey, b) => api(`/admin/dressup/thakorji-shangar/items/${catalogKey}`, { method: 'PATCH', body: b }),
+  // Full Admin only → { category }. 404 CATEGORY_NOT_FOUND.
+  setShangarCategoryLock: (category, locked) => api(`/admin/dressup/thakorji-shangar/categories/${category}`, { method: 'PATCH', body: { locked } }),
   // Question Bank (M3 chunk 3.1B; backend 3.1A). Full Admin + Content Editor; deleting is Full Admin only. Audited question.* / quiz_group.*.
   // List: { questions: [adminView], page, pageSize, total }. Filters: mode, ageGroup, quizGroupId (id | 'none'), type / difficulty /
   // status / useIn (comma lists), search, sort, page, pageSize ≤ 100. adminView: { id, mode, quizGroup: { id, name: { en, gu } } | null,
