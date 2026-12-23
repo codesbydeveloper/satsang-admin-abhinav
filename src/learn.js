@@ -31,6 +31,11 @@ export function textPatch(before, after) {
   return Object.fromEntries(TEXTS.map((t) => t.key).filter((k) => cleanText(before[k]) !== cleanText(after[k])).map((k) => [k, cleanText(after[k]) || null]));
 }
 
+/** The English file ({ url, size, pageCount, … }); older answers have it only at the top level. */
+export const enFileOf = (p) => (p?.files?.en?.url ? p.files.en : { url: p?.url, size: p?.size, pageCount: p?.pageCount });
+/** The optional Gujarati file, or null when there is none. */
+export const guFileOf = (p) => (p?.files?.gu?.url ? p.files.gu : null);
+
 const extOf = (name = '') => (/\.([^.]+)$/.exec(name)?.[1] || '').toLowerCase();
 const check = (file, { exts, types, wrong, maxBytes, maxMb }) => {
   if (!exts.includes(extOf(file.name)) || (file.type && !types.includes(file.type))) return wrong;
@@ -52,5 +57,6 @@ export function serverMessage(e) {
     return e.details.map((d) => `${TEXTS.find((t) => t.key === d.field)?.label || d.field}: ${d.message}`).join('. ');
   }
   if (e?.code === 'ORDER_INVALID') return 'The list has changed in the meantime. Refresh it and try again.';
+  if (e?.code === 'GUJARATI_FILE_NOT_FOUND') return 'This PDF has no Gujarati file (it may have been removed in the meantime). Refresh the list.';
   return e?.message || String(e);
 }

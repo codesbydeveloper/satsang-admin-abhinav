@@ -15,6 +15,11 @@ const pdf = (o) => ({ id: 1, title: { en: 'Bhagavad Gita', gu: 'ભગવદ્ 
   cover: { url: 'http://localhost:3000/media/learn/covers/c.png', version: 'c1', width: 600, height: 800 }, url: 'http://localhost:3000/media/learn/pdfs/a.pdf',
   version: 'v1', mimeType: 'application/pdf', size: 1843200, pageCount: 48, published: true, sortOrder: 1, ...o });
 
+const NO_GU = { url: null, version: null, mimeType: null, size: null, pageCount: null };
+const GU = (name = 'a-gu', o = {}) => ({ url: `http://localhost:3000/media/learn/pdfs/${name}.pdf`, version: 'g1', mimeType: 'application/pdf', size: 2011400, pageCount: 52, ...o });
+const enOf = (p) => ({ url: p.url, version: p.version, mimeType: p.mimeType, size: p.size, pageCount: p.pageCount });
+const withGu = (p, gu = GU()) => ({ ...p, files: { en: enOf(p), gu } });
+
 let role; let list; let override;   // override(url, method) may answer a request instead of the mock server
 let xhrs; let xhrHandler;
 class FakeXHR {
@@ -36,7 +41,9 @@ beforeEach(() => {
   xhrHandler = (x) => {
     x.progress(100);
     if (x.method === 'POST') { const p = pdf({ id: 9, title: { en: x.form.get('titleEn'), gu: null }, cover: null, published: false }); list = [...list, p]; x.reply(201, { pdf: p }); return; }
-    x.reply(200, update(Number(/pdfs\/(\d+)\//.exec(x.url)[1]), x.url.endsWith('/file') ? { size: 5 * MB, pageCount: 60 } : { cover: pdf().cover }));
+    const id = Number(/pdfs\/(\d+)\//.exec(x.url)[1]);
+    if (x.url.endsWith('/gujarati-file')) { const p = list.find((q) => q.id === id); x.reply(200, update(id, { files: { en: enOf(p), gu: GU(`${id}-gu`) } })); return; }
+    x.reply(200, update(id, x.url.endsWith('/file') ? { size: 5 * MB, pageCount: 60 } : { cover: pdf().cover }));
   };
   global.XMLHttpRequest = FakeXHR;
   URL.createObjectURL = vi.fn(() => 'blob:cover'); URL.revokeObjectURL = vi.fn();
@@ -49,8 +56,9 @@ beforeEach(() => {
     if (url.includes('/admin/deletion-requests')) return json(200, { counts: { pending: 0 }, rows: [], total: 0 });
     if (url.endsWith('/admin/learn/sanatan-pdfs')) return json(200, { pdfs: list, limits: LIMITS });
     if (url.endsWith('/sanatan-pdfs/order')) { const { ids } = JSON.parse(opts.body); list = ids.map((id) => list.find((p) => p.id === id)); return json(200, { ids }); }
-    const [, id, what] = /\/sanatan-pdfs\/(\d+)(?:\/(\w+))?$/.exec(url) || [];
+    const [, id, what] = /\/sanatan-pdfs\/(\d+)(?:\/([\w-]+))?$/.exec(url) || [];
     if (what === 'publish' || what === 'unpublish') return json(200, update(Number(id), { published: what === 'publish' }));
+    if (what === 'gujarati-file' && m === 'DELETE') { const p = list.find((q) => q.id === Number(id)); return json(200, update(p.id, { files: { en: enOf(p), gu: NO_GU } })); }
     if (what === 'cover' && m === 'DELETE') return json(200, update(Number(id), { cover: null }));
     if (id && m === 'PATCH') { const b = JSON.parse(opts.body); const p = list.find((x) => x.id === Number(id)); return json(200, update(p.id, { title: { ...p.title, ...(b.titleEn ? { en: b.titleEn } : {}) } })); }
     if (id && m === 'DELETE') { list = list.filter((p) => p.id !== Number(id)); return json(200, { deleted: true, id: Number(id) }); }
@@ -118,11 +126,11 @@ test('validation: missing title and file, too long texts, wrong type, too big; n
   expect(within(box).getByText('Too long: at most 500 characters.')).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText('Description (Gujarati)'), { target: { value: '' } });
 
-  pick('PDF file', file('notes.docx', 'application/msword'));
+  pick('PDF file (English)', file('notes.docx', 'application/msword'));
   expect(within(box).getByText('Only PDF files can be uploaded.')).toBeInTheDocument();
-  pick('PDF file', PDF('big.pdf', 26 * MB));
+  pick('PDF file (English)', PDF('big.pdf', 26 * MB));
   expect(within(box).getByText('This file is 26.0 MB: the limit is 25 MB.')).toBeInTheDocument();
-  pick('PDF file', PDF('ok.pdf', 25 * MB));
+  pick('PDF file (English)', PDF('ok.pdf', 25 * MB));
   expect(within(box).queryByRole('alert')).toBeNull();
 
   pick('Cover image', file('c.gif', 'image/gif'));
@@ -139,7 +147,7 @@ test('add: sends the texts, PDF and cover in one upload, shows progress, then th
   const user = userEvent.setup();
   const box = await openAdd(user);
   await user.type(screen.getByLabelText('Title (English)'), ' Upanishads ');
-  pick('PDF file', PDF('up.pdf'));
+  pick('PDF file (English)', PDF('up.pdf'));
   pick('Cover image', file('c.jpg', 'image/jpeg'));
   expect(await within(box).findByRole('img', { name: 'Cover preview' })).toHaveAttribute('src', 'blob:cover');
   const finish = xhrHandler;
@@ -169,7 +177,7 @@ test.each([
   const user = userEvent.setup();
   const box = await openAdd(user);
   await user.type(screen.getByLabelText('Title (English)'), 'Gita');
-  pick('PDF file', PDF());
+  pick('PDF file (English)', PDF());
   xhrHandler = (x) => x.reply(status, { error: { code, message } });
   await user.click(within(box).getByRole('button', { name: 'Add PDF' }));
   expect(await within(box).findByRole('alert')).toHaveTextContent(message);
@@ -182,7 +190,7 @@ test('add: Cancel upload stops the upload and keeps the form', async () => {
   const user = userEvent.setup();
   const box = await openAdd(user);
   await user.type(screen.getByLabelText('Title (English)'), 'Gita');
-  pick('PDF file', PDF());
+  pick('PDF file (English)', PDF());
   xhrHandler = (x) => x.progress(10);
   await user.click(within(box).getByRole('button', { name: 'Add PDF' }));
   await user.click(await within(box).findByRole('button', { name: 'Cancel upload' }));
@@ -209,7 +217,7 @@ test('edit: replace the PDF only', async () => {
   const user = userEvent.setup();
   const box = await openEdit(user, 'Bhagavad Gita');
   expect(within(box).getByText('Replace PDF')).toBeInTheDocument();
-  pick('PDF file', PDF('new.pdf'));
+  pick('PDF file (English)', PDF('new.pdf'));
   await user.click(within(box).getByRole('button', { name: 'Save changes' }));
   expect(await screen.findByText('PDF saved')).toBeInTheDocument();
   expect(xhrs.map((x) => [x.method, x.url.replace(/.*\/admin/, '')])).toEqual([['PUT', '/learn/sanatan-pdfs/1/file']]);
@@ -238,7 +246,7 @@ test('edit: change the cover, and remove it', async () => {
 test('edit: when a later part fails, the message names what was saved and a retry does not send it again', async () => {
   const user = userEvent.setup();
   const box = await openEdit(user, 'Bhagavad Gita');
-  pick('PDF file', PDF('new.pdf'));
+  pick('PDF file (English)', PDF('new.pdf'));
   await user.type(screen.getByLabelText('Title (English)'), '!');
   override = (url, m) => (m === 'PATCH' ? fail(400, 'VALIDATION_ERROR', 'Some fields are invalid', [{ field: 'titleEn', message: 'Not allowed' }]) : null);
   await user.click(within(box).getByRole('button', { name: 'Save changes' }));
@@ -297,4 +305,148 @@ test('delete asks first; Cancel deletes nothing, confirm deletes, a server error
   expect(await screen.findByText('PDF deleted')).toBeInTheDocument();
   await waitFor(() => expect(screen.queryByText('Ramayana')).toBeNull());
   expect(calls(/pdfs\/2$/, 'DELETE')).toHaveLength(2);
+});
+
+// ---------- optional Gujarati PDF file ----------
+
+const xhrPaths = () => xhrs.map((x) => [x.method, x.url.replace(/.*\/admin/, '')]);
+
+test('list: GU badge, page counts for both files and two previews', async () => {
+  list = [withGu(list[0]), list[1]];
+  mount();
+  await screen.findByText('Bhagavad Gita');
+  const [a, b] = rows();
+  expect(within(a).getByText('GU')).toBeInTheDocument();
+  expect(within(a).getByText('EN 48 · GU 52')).toBeInTheDocument();
+  expect(within(a).getByText('GU 1.9 MB')).toBeInTheDocument();
+  expect(within(b).queryByText('GU')).toBeNull();
+  expect(within(b).getByText('1')).toBeInTheDocument();
+  const en = within(a).getByRole('link', { name: 'Preview Bhagavad Gita, English file (opens in a new tab)' });
+  const gu = within(a).getByRole('link', { name: 'Preview Bhagavad Gita, Gujarati file (opens in a new tab)' });
+  expect(en).toHaveAttribute('href', 'http://localhost:3000/media/learn/pdfs/a.pdf');
+  expect(gu).toHaveAttribute('href', 'http://localhost:3000/media/learn/pdfs/a-gu.pdf');
+  expect(gu).toHaveAttribute('target', '_blank');
+  expect(within(b).getAllByRole('link', { name: /^Preview/ })).toHaveLength(1);
+});
+
+test('add with a Gujarati file: creates the entry, then uploads the Gujarati file to it', async () => {
+  const user = userEvent.setup();
+  const box = await openAdd(user);
+  await user.type(screen.getByLabelText('Title (English)'), 'Upanishads');
+  pick('PDF file (English)', PDF('up.pdf'));
+  pick('PDF file (Gujarati)', PDF('up-gu.pdf'));
+  expect(within(box).getByText(/up-gu.pdf/)).toBeInTheDocument();
+  await user.click(within(box).getByRole('button', { name: 'Add PDF' }));
+  expect(await screen.findByText(/PDF added with its Gujarati file/)).toBeInTheDocument();
+  expect(xhrPaths()).toEqual([['POST', '/learn/sanatan-pdfs'], ['PUT', '/learn/sanatan-pdfs/9/gujarati-file']]);
+  expect(xhrs[0].form.has('gujaratiFile')).toBe(false);
+  expect(xhrs[1].form.get('file').name).toBe('up-gu.pdf');
+  expect(screen.queryByRole('dialog')).toBeNull();
+  const row = (await screen.findByText('Upanishads')).closest('tr');
+  await waitFor(() => expect(within(row).getByText('GU')).toBeInTheDocument());
+});
+
+test('add: a Gujarati file with a wrong type or too big is refused before sending', async () => {
+  const user = userEvent.setup();
+  const box = await openAdd(user);
+  await user.type(screen.getByLabelText('Title (English)'), 'Gita');
+  pick('PDF file (English)', PDF());
+  pick('PDF file (Gujarati)', file('gu.docx', 'application/msword'));
+  expect(within(box).getByText('Only PDF files can be uploaded.')).toBeInTheDocument();
+  pick('PDF file (Gujarati)', PDF('gu.pdf', 26 * MB));
+  expect(within(box).getByText('This file is 26.0 MB: the limit is 25 MB.')).toBeInTheDocument();
+  await user.click(within(box).getByRole('button', { name: 'Add PDF' }));
+  expect(xhrs).toHaveLength(0);
+  await user.click(within(box).getByRole('button', { name: 'Do not add a Gujarati PDF' }));
+  expect(within(box).queryByRole('alert')).toBeNull();
+});
+
+test('add: the Gujarati upload fails after create → entry kept, clear message, retry from the Edit form sends only the Gujarati file', async () => {
+  const user = userEvent.setup();
+  const box = await openAdd(user);
+  await user.type(screen.getByLabelText('Title (English)'), 'Upanishads');
+  pick('PDF file (English)', PDF('up.pdf'));
+  pick('PDF file (Gujarati)', PDF('up-gu.pdf'));
+  const ok = xhrHandler;
+  xhrHandler = (x) => (x.url.endsWith('/gujarati-file') ? x.reply(400, { error: { code: 'PDF_INVALID', message: 'This file is not a readable PDF' } }) : ok(x));
+  await user.click(within(box).getByRole('button', { name: 'Add PDF' }));
+  const alert = await within(box).findByRole('alert');
+  expect(alert).toHaveTextContent('The PDF was added, but the Gujarati file was not saved: This file is not a readable PDF');
+  expect(alert).toHaveTextContent('Try again with “Save changes”, or later from Edit.');
+  // the entry is in the list and the drawer is now its Edit form, the Gujarati file still chosen
+  expect(await screen.findByRole('switch', { name: 'Upanishads published' })).toBeInTheDocument();
+  expect(screen.getByRole('dialog', { name: 'Edit PDF' })).toBeInTheDocument();
+  expect(within(box).getByText(/up-gu.pdf/)).toBeInTheDocument();
+  xhrHandler = ok;
+  await user.click(within(box).getByRole('button', { name: 'Save changes' }));
+  expect(await screen.findByText('PDF saved')).toBeInTheDocument();
+  expect(xhrPaths()).toEqual([['POST', '/learn/sanatan-pdfs'], ['PUT', '/learn/sanatan-pdfs/9/gujarati-file'], ['PUT', '/learn/sanatan-pdfs/9/gujarati-file']]);
+  expect(calls(/sanatan-pdfs\/9$/, 'PATCH')).toHaveLength(0);
+});
+
+test('edit: upload a Gujarati file to an entry without one', async () => {
+  const user = userEvent.setup();
+  const box = await openEdit(user, 'Ramayana');
+  expect(within(box).getByText(/No Gujarati file/)).toBeInTheDocument();
+  expect(within(box).queryByRole('button', { name: 'Remove Gujarati PDF' })).toBeNull();
+  expect(within(box).getByText('Upload Gujarati PDF')).toBeInTheDocument();
+  pick('PDF file (Gujarati)', PDF('ram-gu.pdf'));
+  await user.click(within(box).getByRole('button', { name: 'Save changes' }));
+  expect(await screen.findByText('PDF saved')).toBeInTheDocument();
+  expect(xhrPaths()).toEqual([['PUT', '/learn/sanatan-pdfs/2/gujarati-file']]);
+});
+
+test('edit: replace the Gujarati file (the English file is not sent)', async () => {
+  list = [withGu(list[0]), list[1]];
+  const user = userEvent.setup();
+  const box = await openEdit(user, 'Bhagavad Gita');
+  expect(within(box).getByText(/Current Gujarati file: 1.9 MB · 52 pages/)).toBeInTheDocument();
+  expect(within(box).getByRole('link', { name: /Gujarati file/ })).toHaveAttribute('href', 'http://localhost:3000/media/learn/pdfs/a-gu.pdf');
+  expect(within(box).getByText('Replace Gujarati PDF')).toBeInTheDocument();
+  pick('PDF file (Gujarati)', PDF('gita-gu-2.pdf'));
+  expect(within(box).getByText(/It replaces the current Gujarati file when you save/)).toBeInTheDocument();
+  await user.click(within(box).getByRole('button', { name: 'Save changes' }));
+  expect(await screen.findByText('PDF saved')).toBeInTheDocument();
+  expect(xhrPaths()).toEqual([['PUT', '/learn/sanatan-pdfs/1/gujarati-file']]);
+  expect(xhrs[0].form.get('file').name).toBe('gita-gu-2.pdf');
+});
+
+test('edit: remove the Gujarati file (with undo before saving)', async () => {
+  list = [withGu(list[0]), list[1]];
+  const user = userEvent.setup();
+  const box = await openEdit(user, 'Bhagavad Gita');
+  await user.click(within(box).getByRole('button', { name: 'Remove Gujarati PDF' }));
+  expect(within(box).getByText(/The Gujarati file is removed when you save/)).toBeInTheDocument();
+  await user.click(within(box).getByRole('button', { name: 'Keep the Gujarati PDF' }));
+  expect(within(box).getByRole('button', { name: 'Save changes' })).toBeDisabled();
+  await user.click(within(box).getByRole('button', { name: 'Remove Gujarati PDF' }));
+  await user.click(within(box).getByRole('button', { name: 'Save changes' }));
+  expect(await screen.findByText('PDF saved')).toBeInTheDocument();
+  expect(calls(/pdfs\/1\/gujarati-file$/, 'DELETE')).toHaveLength(1);
+  expect(xhrs).toHaveLength(0);
+  await waitFor(() => expect(within(rows()[0]).queryByText('GU')).toBeNull());
+  expect(within(rows()[0]).getByText('48')).toBeInTheDocument();
+});
+
+test('edit: removing a Gujarati file that is already gone shows GUJARATI_FILE_NOT_FOUND clearly', async () => {
+  list = [withGu(list[0]), list[1]];
+  const user = userEvent.setup();
+  const box = await openEdit(user, 'Bhagavad Gita');
+  override = (url, m) => (m === 'DELETE' && url.endsWith('/gujarati-file') ? fail(404, 'GUJARATI_FILE_NOT_FOUND', 'No Gujarati file') : null);
+  await user.click(within(box).getByRole('button', { name: 'Remove Gujarati PDF' }));
+  await user.click(within(box).getByRole('button', { name: 'Save changes' }));
+  expect(await within(box).findByRole('alert')).toHaveTextContent('This PDF has no Gujarati file (it may have been removed in the meantime). Refresh the list.');
+});
+
+test('edit: a duplicate Gujarati file shows the server message (PDF_DUPLICATE) and the English replacement already saved', async () => {
+  list = [withGu(list[0]), list[1]];
+  const user = userEvent.setup();
+  const box = await openEdit(user, 'Ramayana');
+  pick('PDF file (English)', PDF('ram-new.pdf'));
+  pick('PDF file (Gujarati)', PDF('gita.pdf'));
+  const ok = xhrHandler;
+  xhrHandler = (x) => (x.url.endsWith('/gujarati-file') ? x.reply(409, { error: { code: 'PDF_DUPLICATE', message: 'This file is already uploaded as "Bhagavad Gita" (PDF 1)' } }) : ok(x));
+  await user.click(within(box).getByRole('button', { name: 'Save changes' }));
+  expect(await within(box).findByRole('alert')).toHaveTextContent('This file is already uploaded as "Bhagavad Gita" (PDF 1) (Already saved: the new PDF file.)');
+  expect(xhrPaths()).toEqual([['PUT', '/learn/sanatan-pdfs/2/file'], ['PUT', '/learn/sanatan-pdfs/2/gujarati-file']]);
 });

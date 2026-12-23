@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { adminApi } from '../api';
 import { Drawer, EmptyRow, Err, Modal, PageHead, RefreshButton, useAction, useToast } from '../components/ui';
 import { Icon } from '../components/icons';
-import { cleanText, COVER_ACCEPT, coverFileError, DEFAULT_PDF_LIMITS, pdfFileError, pdfForm, serverMessage, textErrors, textPatch, TEXTS } from '../learn';
+import {
+  cleanText, COVER_ACCEPT, coverFileError, DEFAULT_PDF_LIMITS, enFileOf, guFileOf, pdfFileError, pdfForm, serverMessage, textErrors, textPatch, TEXTS,
+} from '../learn';
 import { fmtSize } from '../music';
 import { lengthTone } from '../questions';
 
@@ -66,10 +68,11 @@ export default function SanatanPdfs() {
                   </div></td>
                   <td><div className="pdf-cell">
                     {p.cover ? <img src={p.cover.url} alt={`Cover of ${p.title.en}`} loading="lazy" /> : <span className="pdf-none" title="No cover"><Icon name="file" size={20} /></span>}
-                    <div><div className="cell-main">{p.title.en}</div>{p.title.gu && <div className="cell-sub" lang="gu">{p.title.gu}</div>}</div>
+                    <div><div className="cell-main">{p.title.en}{guFileOf(p) && <> <span className="pill info" title="Has a Gujarati PDF file">GU</span></>}</div>
+                      {p.title.gu && <div className="cell-sub" lang="gu">{p.title.gu}</div>}</div>
                   </div></td>
-                  <td className="num">{fmtSize(p.size)}</td>
-                  <td className="num">{p.pageCount}</td>
+                  <td className="num">{guFileOf(p) ? <>{fmtSize(enFileOf(p).size)}<div className="cell-sub">GU {fmtSize(guFileOf(p).size)}</div></> : fmtSize(enFileOf(p).size)}</td>
+                  <td className="num">{guFileOf(p) ? `EN ${enFileOf(p).pageCount} · GU ${guFileOf(p).pageCount}` : enFileOf(p).pageCount}</td>
                   <td>
                     <label className="switch">
                       <input type="checkbox" role="switch" checked={p.published} disabled={busy || rowBusy} onChange={(e) => flip(p, e.target.checked)} aria-label={`${p.title.en} published`} />
@@ -78,6 +81,7 @@ export default function SanatanPdfs() {
                   </td>
                   <td className="num"><div className="row-actions">
                     <PreviewLink pdf={p} />
+                    {guFileOf(p) && <PreviewLink pdf={p} gu />}
                     <button type="button" className="link" disabled={rowBusy} onClick={() => setEditing(p)} aria-label={`Edit ${p.title.en}`}><Icon name="edit" size={16} />Edit</button>
                     <button type="button" className="link danger" disabled={rowBusy} onClick={() => setDeleting(p)} aria-label={`Delete ${p.title.en}`}><Icon name="trash" size={16} />Delete</button>
                   </div></td>
@@ -95,19 +99,27 @@ export default function SanatanPdfs() {
   );
 }
 
-function PreviewLink({ pdf }) {
+// Preview the English file, or (gu) the Gujarati file, in a new tab.
+function PreviewLink({ pdf, gu = false }) {
+  const f = gu ? guFileOf(pdf) : enFileOf(pdf);
+  if (!f?.url) return null;
   return (
-    <a className="pdf-preview" href={pdf.url} target="_blank" rel="noopener noreferrer" aria-label={`Preview ${pdf.title.en} (opens in a new tab)`}>
-      <Icon name="external" size={16} />Preview</a>
+    <a className="pdf-preview" href={f.url} target="_blank" rel="noopener noreferrer"
+      aria-label={`Preview ${pdf.title.en}, ${gu ? 'Gujarati' : 'English'} file (opens in a new tab)`}>
+      <Icon name="external" size={16} />{gu ? 'Preview GU' : 'Preview'}</a>
   );
 }
 
-// Add: one upload with everything. Edit: each changed part has its own endpoint (PDF file, cover, texts), sent in that
-// order. When a later part fails, the parts already saved are not sent again and the message names them.
+// Add: one upload with the texts, English PDF and cover; a chosen Gujarati PDF is uploaded right after. If that second
+// step fails the entry is kept and the drawer turns into its Edit form with the Gujarati file still chosen, so "Save
+// changes" retries just that. Edit: each changed part has its own endpoint (English file, Gujarati file, cover, texts),
+// sent in that order. When a later part fails, the parts already saved are not sent again and the message names them.
 function PdfEditor({ pdf: start, limits, onClose, onSaved, onPartial }) {
   const [pdf, setPdf] = useState(start);
   const [form, setForm] = useState(() => pdfForm(start));
   const [file, setFile] = useState(null);
+  const [guFile, setGuFile] = useState(null);
+  const [removeGu, setRemoveGu] = useState(false);
   const [cover, setCover] = useState(null);
   const [removeCover, setRemoveCover] = useState(false);
   const [touched, setTouched] = useState(false);
@@ -121,9 +133,11 @@ function PdfEditor({ pdf: start, limits, onClose, onSaved, onPartial }) {
   const patch = textPatch(saved, form);
   const errors = textErrors(form, limits);
   const fileErr = pdf && !file ? null : pdfFileError(file, limits);
+  const guErr = guFile ? pdfFileError(guFile, limits) : null;
   const coverErr = coverFileError(cover, limits);
-  const valid = !Object.keys(errors).length && !fileErr && !coverErr;
-  const changed = !pdf || !!file || !!cover || removeCover || Object.keys(patch).length > 0;
+  const valid = !Object.keys(errors).length && !fileErr && !guErr && !coverErr;
+  const changed = !pdf || !!file || !!guFile || removeGu || !!cover || removeCover || Object.keys(patch).length > 0;
+  const savedGu = guFileOf(pdf);
 
   const save = (e) => {
     e?.preventDefault();
@@ -136,11 +150,24 @@ function PdfEditor({ pdf: start, limits, onClose, onSaved, onPartial }) {
       const parts = [];
       try {
         if (!pdf) {
-          await adminApi.createSanatanPdf(file, cover, Object.fromEntries(TEXTS.map((t) => [t.key, cleanText(form[t.key]) || undefined])), opts('PDF'));
-          onSaved('PDF added. It is unpublished: switch it on when it is ready.');
+          const created = (await adminApi.createSanatanPdf(file, cover, Object.fromEntries(TEXTS.map((t) => [t.key, cleanText(form[t.key]) || undefined])), opts('PDF'))).pdf;
+          if (guFile) {
+            try {
+              await adminApi.uploadSanatanPdfGujarati(created.id, guFile, opts('Gujarati PDF'));
+            } catch (err) {
+              // Keep the new entry; switch to its Edit form with the Gujarati file still chosen, so a retry sends only that.
+              setPdf(created); setForm(pdfForm(created)); setFile(null); setCover(null); setProgress(null);
+              onPartial();
+              throw new Error(`The PDF was added, but the Gujarati file was not saved: ${serverMessage(err)} Try again with “Save changes”, or later from Edit.`);
+            }
+          }
+          onSaved(`PDF added${guFile ? ' with its Gujarati file' : ''}. It is unpublished: switch it on when it is ready.`);
           return;
         }
         if (file) { setPdf((await adminApi.replaceSanatanPdfFile(pdf.id, file, opts('PDF'))).pdf); setFile(null); parts.push('the new PDF file'); }
+        if (guFile) { setPdf((await adminApi.uploadSanatanPdfGujarati(pdf.id, guFile, opts('Gujarati PDF'))).pdf); setGuFile(null); parts.push('the Gujarati PDF file'); }
+        setProgress(null);
+        if (removeGu) { setPdf((await adminApi.deleteSanatanPdfGujarati(pdf.id)).pdf); setRemoveGu(false); parts.push('the Gujarati file removal'); }
         if (cover) { setPdf((await adminApi.uploadSanatanPdfCover(pdf.id, cover, opts('cover'))).pdf); setCover(null); parts.push('the new cover'); }
         setProgress(null);
         if (removeCover) { setPdf((await adminApi.deleteSanatanPdfCover(pdf.id)).pdf); setRemoveCover(false); parts.push('the cover removal'); }
@@ -181,15 +208,31 @@ function PdfEditor({ pdf: start, limits, onClose, onSaved, onPartial }) {
           );
         })}
 
-        <h4 className="form-section">PDF file</h4>
-        {pdf && !file && <p className="muted">Current file: {fmtSize(pdf.size)} · {pages(pdf.pageCount)} <PreviewLink pdf={pdf} /></p>}
+        <h4 className="form-section">PDF file (English)</h4>
+        {pdf && !file && <p className="muted">Current file: {fmtSize(enFileOf(pdf).size)} · {pages(enFileOf(pdf).pageCount)} <PreviewLink pdf={pdf} /></p>}
         {file && <p>{file.name} · {fmtSize(file.size)}</p>}
         <div className="row">
-          <FileButton label={pdf ? 'Replace PDF' : file ? 'Change PDF' : 'Choose PDF'} name="PDF file" accept=".pdf,application/pdf" disabled={busy} onPick={setFile} />
+          <FileButton label={pdf ? 'Replace PDF' : file ? 'Change PDF' : 'Choose PDF'} name="PDF file (English)" accept=".pdf,application/pdf" disabled={busy} onPick={setFile} />
           {pdf && file && <button type="button" className="link" disabled={busy} onClick={() => setFile(null)}>Keep the current PDF</button>}
         </div>
         {(file || touched) && fileErr ? <p className="field-error" role="alert">{fileErr}</p>
           : <p className="hint">PDF, at most {limits.maxMb} MB, without a password.{pdf && file ? ' It replaces the current file when you save.' : ''}</p>}
+
+        <h4 className="form-section">PDF file (Gujarati) (optional)</h4>
+        {savedGu && !guFile && !removeGu && <p className="muted">Current Gujarati file: {fmtSize(savedGu.size)} · {pages(savedGu.pageCount)} <PreviewLink pdf={pdf} gu /></p>}
+        {!savedGu && !guFile && <p className="muted">No Gujarati file: the app opens the English PDF in Gujarati too.</p>}
+        {guFile && <p>{guFile.name} · {fmtSize(guFile.size)}</p>}
+        {removeGu && <p className="muted">The Gujarati file is removed when you save. The app then opens the English PDF.</p>}
+        <div className="row">
+          <FileButton label={guFile ? 'Change Gujarati PDF' : savedGu && !removeGu ? 'Replace Gujarati PDF' : 'Upload Gujarati PDF'} name="PDF file (Gujarati)"
+            accept=".pdf,application/pdf" disabled={busy} onPick={(f) => { setGuFile(f); setRemoveGu(false); }} />
+          {guFile ? <button type="button" className="link" disabled={busy} onClick={() => setGuFile(null)}>{savedGu ? 'Keep the current Gujarati PDF' : 'Do not add a Gujarati PDF'}</button>
+            : savedGu && (removeGu
+              ? <button type="button" className="link" disabled={busy} onClick={() => setRemoveGu(false)}>Keep the Gujarati PDF</button>
+              : <button type="button" className="link danger" disabled={busy} onClick={() => setRemoveGu(true)}>Remove Gujarati PDF</button>)}
+        </div>
+        {guErr ? <p className="field-error" role="alert">{guErr}</p>
+          : <p className="hint">Optional. The same rules: PDF, at most {limits.maxMb} MB, without a password, not a file already in the library.{savedGu && guFile ? ' It replaces the current Gujarati file when you save.' : ''}</p>}
 
         <h4 className="form-section">Cover image (optional)</h4>
         <CoverPreview file={coverErr ? null : cover} url={!cover && !removeCover ? pdf?.cover?.url : null} />
@@ -246,7 +289,7 @@ function DeletePdf({ pdf, onClose, onDeleted }) {
   const { busy, error, run } = useAction();
   return (
     <Modal title="Delete this PDF?" tone="danger" onClose={() => { if (!busy) onClose(); }}>
-      <p><b>{pdf.title.en}</b>, its file and its cover are deleted. This cannot be undone; {pdf.published ? 'unpublish it instead to hide it from the app.' : 'it is unpublished, so the app does not show it now.'}</p>
+      <p><b>{pdf.title.en}</b>, its {guFileOf(pdf) ? 'English and Gujarati files' : 'file'} and its cover are deleted. This cannot be undone; {pdf.published ? 'unpublish it instead to hide it from the app.' : 'it is unpublished, so the app does not show it now.'}</p>
       <p className="muted">Recorded in the audit log.</p>
       <Err error={error} />
       <div className="modal-foot">

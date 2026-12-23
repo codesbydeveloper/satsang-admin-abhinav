@@ -333,7 +333,8 @@ export const adminApi = {
   setFeaturedPuzzle: (date, puzzleId) => api(`/admin/puzzles/featured/${date}`, { method: 'PUT', body: { puzzleId } }),   // 400 DATE_IN_PAST, 409 PUZZLE_NOT_PUBLISHED
   clearFeaturedPuzzle: (date) => api(`/admin/puzzles/featured/${date}`, { method: 'DELETE' }),
   // Learn tab part 1 (M3): the Sanatan PDF library. Full Admin + Content Editor. Audited learn_pdf.*.
-  // { pdfs: [{ id, title: { en, gu }, description: { en, gu }, cover: { url, version, width, height } | null, url, size, pageCount, published,
+  // { pdfs: [{ id, title: { en, gu }, description: { en, gu }, cover: { url, version, width, height } | null, url, size, pageCount,
+  //   files: { en: { url, version, mimeType, size, pageCount }, gu: same, every field null without a Gujarati file }, sha256Gu, published,
   //   sortOrder, … }], limits: { maxBytes, maxMb, coverMaxMb, titleMax, descriptionMax, … } }, in display order.
   sanatanPdfs: () => api('/admin/learn/sanatan-pdfs'),
   // PDF ≤ 25 MB, cover (or null) PNG / JPEG ≤ 5 MB; fields: titleEn, titleGu?, descriptionEn?, descriptionGu?. 201 { pdf }, unpublished, last.
@@ -341,6 +342,10 @@ export const adminApi = {
   createSanatanPdf: (file, cover, fields, opts = {}) => upload('/admin/learn/sanatan-pdfs', { file, files: { cover }, fields, ...opts }),
   updateSanatanPdf: (id, b) => api(`/admin/learn/sanatan-pdfs/${id}`, { method: 'PATCH', body: b }),   // the texts; null clears an optional one
   replaceSanatanPdfFile: (id, file, opts = {}) => upload(`/admin/learn/sanatan-pdfs/${id}/file`, { method: 'PUT', file, ...opts }),
+  // Optional Gujarati PDF (same checks as the English file; 409 PDF_DUPLICATE if it is any entry's English or Gujarati file).
+  // Upload or replace → { pdf } with files.gu set; remove → every files.gu field null, 404 GUJARATI_FILE_NOT_FOUND when there is none.
+  uploadSanatanPdfGujarati: (id, file, opts = {}) => upload(`/admin/learn/sanatan-pdfs/${id}/gujarati-file`, { method: 'PUT', file, ...opts }),
+  deleteSanatanPdfGujarati: (id) => api(`/admin/learn/sanatan-pdfs/${id}/gujarati-file`, { method: 'DELETE' }),
   uploadSanatanPdfCover: (id, file, opts = {}) => upload(`/admin/learn/sanatan-pdfs/${id}/cover`, { method: 'PUT', file, ...opts }),
   deleteSanatanPdfCover: (id) => api(`/admin/learn/sanatan-pdfs/${id}/cover`, { method: 'DELETE' }),
   publishSanatanPdf: (id, published) => api(`/admin/learn/sanatan-pdfs/${id}/${published ? 'publish' : 'unpublish'}`, { method: 'POST' }),
